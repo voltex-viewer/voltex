@@ -236,11 +236,7 @@ async function openPluginUpdate(pluginName: string): Promise<void> {
         const releaseUrl = GitHubReleaseLoader.getReleasePageUrl(release);
         
         // Open the release page
-        if (window.waveformApi) {
-            window.waveformApi.openExternalUrl(releaseUrl);
-        } else {
-            window.open(releaseUrl, '_blank');
-        }
+        window.open(releaseUrl, '_blank');
     } catch (error) {
         console.error('Failed to open release page:', error);
         alert(`Failed to open release page: ${error instanceof Error ? error.message : String(error)}`);
