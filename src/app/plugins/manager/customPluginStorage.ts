@@ -1,4 +1,4 @@
-import type { PluginModule } from '@voltex-viewer/plugin-api';
+import type { PackagedPluginModule } from '../../pluginManager';
 import { VxpkgLoader, type VxpkgContents } from './vxpkgLoader';
 
 export interface PluginPackage extends VxpkgContents {
@@ -69,14 +69,15 @@ export class CustomPluginStorage {
         return { ...(await VxpkgLoader.loadFromFile(new Blob([vxpkg as Uint8Array<ArrayBuffer>]))), vxpkg };
     }
 
-    static async loadPluginModule(pkg: PluginPackage): Promise<PluginModule> {
+    static async loadPluginModule(pkg: PluginPackage): Promise<PackagedPluginModule> {
         return {
             plugin: await CustomPluginStorage.importPlugin(pkg.code),
             metadata: pkg.manifest,
+            readPackage: async () => pkg.vxpkg,
         };
     }
 
-    private static async importPlugin(code: string): Promise<PluginModule['plugin']> {
+    private static async importPlugin(code: string): Promise<PackagedPluginModule['plugin']> {
         const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
         try {
             const pluginFunc = (await import(/* @vite-ignore */ url)).default;

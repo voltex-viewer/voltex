@@ -221,6 +221,10 @@ export interface PluginContext {
     getExports<T>(name: string): T | undefined;
     /** Called when a dependency is enabled or disabled, or its config changes */
     onDependenciesChanged(callback: () => void): void;
+    /** Called when the plugin is disabled, before what it added through this context is removed */
+    onDisabled(callback: () => void): void;
+    /** The plugin's `.vxpkg` package, or null for a built-in plugin */
+    readPackage(): Promise<Uint8Array | null>;
 }
 
 export interface RenderObject {

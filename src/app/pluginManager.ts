@@ -25,6 +25,10 @@ function dependsOn(plugin: { metadata: PluginMetadata }, name: string): boolean 
     return Object.hasOwn(plugin.metadata.dependencies ?? {}, name);
 }
 
+export interface PackagedPluginModule extends PluginModule {
+    readPackage?(): Promise<Uint8Array | null>;
+}
+
 interface PluginSignalSourceManager extends SignalSourceManager {
     add(signals: SignalSource[]): void;
     remove(signals: SignalSource[]): void;
@@ -34,6 +38,7 @@ interface PluginData {
     rowsChangedCallbacks: RowsChangedCallback[];
     configChangedCallbacks: ((pluginName: string, newConfig: unknown) => void)[];
     dependenciesChangedCallbacks: (() => void)[];
+    disabledCallbacks: (() => void)[];
     beforeRenderCallbacks: (() => boolean)[];
     afterRenderCallbacks: (() => boolean)[];
     sidebarEntries: SidebarEntryArgs[];
@@ -48,7 +53,7 @@ interface PluginData {
 
 export class PluginManager {
     private plugins: ActivePlugin[] = [];
-    private availablePlugins: PluginModule[] = [];
+    private availablePlugins: PackagedPluginModule[] = [];
     private pluginData: Map<ActivePlugin, PluginData> = new Map();
     private pluginRegisteredCallbacks: (() => void)[] = [];
 
@@ -76,7 +81,7 @@ export class PluginManager {
         });
     }
 
-    registerPluginType(pluginModule: PluginModule): void {
+    registerPluginType(pluginModule: PackagedPluginModule): void {
         this.availablePlugins.push(pluginModule);
         
         for (const callback of this.pluginRegisteredCallbacks) {
@@ -103,7 +108,7 @@ export class PluginManager {
         this.pluginRegisteredCallbacks.push(callback);
     }
 
-    async enablePlugin(pluginModule: PluginModule): Promise<ActivePlugin> {
+    async enablePlugin(pluginModule: PackagedPluginModule): Promise<ActivePlugin> {
         const existingPlugin = this.plugins.find(p => p.metadata.name === pluginModule.metadata.name);
         if (existingPlugin) {
             return Promise.resolve(existingPlugin);
@@ -200,6 +205,13 @@ export class PluginManager {
                 const data = this.pluginData.get(plugin)!;
                 data.dependenciesChangedCallbacks.push(callback);
             },
+            onDisabled: (callback: () => void) => {
+                const data = this.pluginData.get(plugin)!;
+                data.disabledCallbacks.push(callback);
+            },
+            readPackage: async (): Promise<Uint8Array | null> => {
+                return (await pluginModule.readPackage?.()) ?? null;
+            },
         };
 
         plugin.context = context;
@@ -209,6 +221,7 @@ export class PluginManager {
             rowsChangedCallbacks: [],
             configChangedCallbacks: [],
             dependenciesChangedCallbacks: [],
+            disabledCallbacks: [],
             beforeRenderCallbacks: [],
             afterRenderCallbacks: [],
             sidebarEntries: [],
@@ -259,7 +272,15 @@ export class PluginManager {
         if (!data) {
             return;
         }
-        
+
+        for (const callback of data.disabledCallbacks) {
+            try {
+                callback();
+            } catch (error) {
+                console.error(`Error in disabled callback of plugin ${plugin.metadata.name}:`, error);
+            }
+        }
+
         if (data.signalSources.length > 0) {
             this.signalSources.remove(data.signalSources);
         }
@@ -329,7 +350,7 @@ export class PluginManager {
         return [...this.plugins];
     }
 
-    getAvailablePlugins(): PluginModule[] {
+    getAvailablePlugins(): PackagedPluginModule[] {
         return [...this.availablePlugins];
     }
 
