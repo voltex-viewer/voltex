@@ -1,6 +1,6 @@
 import { getAvailablePlugins } from '..';
 import type { PluginContext, PluginModule, SidebarEntryArgs } from '@voltex-viewer/plugin-api';
-import type { PluginManager } from '../../pluginManager';
+import type { PackagedPluginModule, PluginManager } from '../../pluginManager';
 import { ConfigUIGenerator } from './configUIGenerator';
 import * as t from 'io-ts';
 import { CustomPluginStorage } from './customPluginStorage';
@@ -103,23 +103,59 @@ export async function setPluginManager(manager: PluginManager): Promise<void> {
     });
 }
 
+const sitePackagesIndex = 'plugins/index.json';
+
+async function fetchSitePackages(): Promise<PackagedPluginModule[]> {
+    const index = new URL(sitePackagesIndex, document.baseURI);
+    let urls: unknown;
+    try {
+        const response = await fetch(index);
+        if (!response.ok) return [];
+        urls = await response.json();
+    } catch {
+        // No index file, or the server sent back the HTML page instead of a 404
+        return [];
+    }
+    if (!Array.isArray(urls) || urls.some(u => typeof u !== 'string')) {
+        console.error(`${index}: expected an array of package URLs`);
+        return [];
+    }
+    const modules = await Promise.all((urls as string[]).map(async (u): Promise<PackagedPluginModule | null> => {
+        const url = new URL(u, index);
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+            const pkg = await CustomPluginStorage.parsePackage(new Uint8Array(await response.arrayBuffer()));
+            return await CustomPluginStorage.loadPluginModule(pkg);
+        } catch (error) {
+            console.error(`Couldn't load the site's package ${url}:`, error);
+            return null;
+        }
+    }));
+    return modules.filter(m => m !== null);
+}
+
+/** Where the site and the user's saved plugins both have a plugin, the higher version wins, the site's if equal */
 async function loadCustomPlugins(): Promise<void> {
     if (!pluginManager || !customPluginStorage) return;
+    const [site, saved] = await Promise.all([fetchSitePackages(), customPluginStorage.getAllPlugins()]);
+    const siteNames = new Set<string>();
+    for (const module of site) {
+        const own = saved.get(module.metadata.name);
+        if (own && GitHubReleaseLoader.compareVersions(own.manifest.version, module.metadata.version) > 0) continue;
+        pluginManager.registerPluginType(module);
+        siteNames.add(module.metadata.name);
+    }
     
-    try {
-        const plugins = await customPluginStorage.getAllPlugins();
-        
-        for (const [name, pkg] of plugins) {
-            try {
-                const pluginModule = await CustomPluginStorage.loadPluginModule(pkg);
-                pluginManager.registerPluginType(pluginModule);
-                customPluginNames.add(name);
-            } catch (error) {
-                console.error(`Failed to load custom plugin ${name}:`, error);
-            }
+    for (const [name, pkg] of saved) {
+        if (siteNames.has(name)) continue;
+        try {
+            const pluginModule = await CustomPluginStorage.loadPluginModule(pkg);
+            pluginManager.registerPluginType(pluginModule);
+            customPluginNames.add(name);
+        } catch (error) {
+            console.error(`Failed to load custom plugin ${name}:`, error);
         }
-    } catch (error) {
-        console.error('Failed to load custom plugins:', error);
     }
 }
 
