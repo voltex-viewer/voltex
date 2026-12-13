@@ -279,12 +279,13 @@ export class PluginConfigManager {
                 const validConfig = validateAndMergeWithDefaults(storedDelta, configSchema.defaultConfig, configSchema.schema);
                 
                 const oldConfig = { ...(configSchema.config as object) };
-                configSchema.config = validConfig;
+                // Update in place to preserve references
+                Object.assign(configSchema.config as object, validConfig as object);
                 
                 // Trigger callbacks for the change
                 this.changeCallbacks.forEach(callback => {
                     try {
-                        callback(pluginName, validConfig, oldConfig);
+                        callback(pluginName, configSchema.config, oldConfig);
                     } catch (error) {
                         console.error(`Error in config change callback:`, error);
                     }
