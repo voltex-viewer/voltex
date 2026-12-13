@@ -1,9 +1,8 @@
-import type { PluginModule, PluginMetadata } from '@voltex-viewer/plugin-api';
+import type { PluginModule } from '@voltex-viewer/plugin-api';
+import { VxpkgLoader, type VxpkgContents } from './vxpkgLoader';
 
-export interface CustomPluginData {
-    metadata: PluginMetadata;
-    code: string;
-    uploadedAt: number;
+export interface PluginPackage extends VxpkgContents {
+    vxpkg: Uint8Array;
 }
 
 export class CustomPluginStorage {
@@ -24,100 +23,67 @@ export class CustomPluginStorage {
         return await this.root!.getDirectoryHandle(CustomPluginStorage.storageDir, { create: true });
     }
 
-    async savePlugin(name: string, code: string, metadata: PluginMetadata): Promise<void> {
+    async savePlugin(pkg: PluginPackage): Promise<void> {
         const dir = await this.ensureStorageDir();
-        
-        const pluginData: CustomPluginData = {
-            metadata,
-            code,
-            uploadedAt: Date.now()
-        };
-
-        const sanitizedName = this.sanitizeFilename(name);
-        const fileHandle = await dir.getFileHandle(`${sanitizedName}.json`, { create: true });
-        const writable = await fileHandle.createWritable();
-        await writable.write(JSON.stringify(pluginData));
+        const handle = await dir.getFileHandle(this.fileName(pkg.manifest.name), { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(pkg.vxpkg as Uint8Array<ArrayBuffer>);
         await writable.close();
     }
 
-    async getPlugin(name: string): Promise<CustomPluginData | null> {
+    async getAllPlugins(): Promise<Map<string, PluginPackage>> {
+        const plugins = new Map<string, PluginPackage>();
         try {
             const dir = await this.ensureStorageDir();
-            const sanitizedName = this.sanitizeFilename(name);
-            const fileHandle = await dir.getFileHandle(`${sanitizedName}.json`);
-            const file = await fileHandle.getFile();
-            const text = await file.text();
-            return JSON.parse(text) as CustomPluginData;
-        } catch {
-            return null;
-        }
-    }
-
-    async getAllPlugins(): Promise<Map<string, CustomPluginData>> {
-        const plugins = new Map<string, CustomPluginData>();
-        
-        try {
-            const dir = await this.ensureStorageDir();
-            
             for await (const entry of dir.values()) {
-                if (entry.kind === 'file' && entry.name.endsWith('.json')) {
-                    try {
-                        const fileHandle = entry as FileSystemFileHandle;
-                        const file = await fileHandle.getFile();
-                        const text = await file.text();
-                        const data = JSON.parse(text) as CustomPluginData;
-                        plugins.set(data.metadata.name, data);
-                    } catch (error) {
-                        console.error(`Failed to load custom plugin from ${entry.name}:`, error);
-                    }
+                if (entry.kind !== 'file' || !entry.name.endsWith('.vxpkg')) continue;
+                try {
+                    const file = await entry.getFile();
+                    const pkg = await CustomPluginStorage.parsePackage(new Uint8Array(await file.arrayBuffer()));
+                    plugins.set(pkg.manifest.name, pkg);
+                } catch (error) {
+                    console.error(`Failed to load custom plugin from ${entry.name}:`, error);
                 }
             }
         } catch (error) {
             console.error('Failed to load custom plugins:', error);
         }
-        
         return plugins;
     }
 
     async deletePlugin(name: string): Promise<boolean> {
         try {
             const dir = await this.ensureStorageDir();
-            const sanitizedName = this.sanitizeFilename(name);
-            await dir.removeEntry(`${sanitizedName}.json`);
+            await dir.removeEntry(this.fileName(name));
             return true;
         } catch {
             return false;
         }
     }
 
-    async hasPlugin(name: string): Promise<boolean> {
-        const plugin = await this.getPlugin(name);
-        return plugin !== null;
+    private fileName(name: string): string {
+        return `${name.replace(/[^a-z0-9_-]/gi, '_').toLowerCase()}.vxpkg`;
     }
 
-    private sanitizeFilename(name: string): string {
-        return name.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
+    static async parsePackage(vxpkg: Uint8Array): Promise<PluginPackage> {
+        return { ...(await VxpkgLoader.loadFromFile(new Blob([vxpkg as Uint8Array<ArrayBuffer>]))), vxpkg };
     }
 
-    async loadPluginModule(pluginData: CustomPluginData): Promise<PluginModule> {
-        // Create a blob URL from the code to load it as an ES module
-        const blob = new Blob([pluginData.code], { type: 'application/javascript' });
-        const url = URL.createObjectURL(blob);
-        
+    static async loadPluginModule(pkg: PluginPackage): Promise<PluginModule> {
+        return {
+            plugin: await CustomPluginStorage.importPlugin(pkg.code),
+            metadata: pkg.manifest,
+        };
+    }
+
+    private static async importPlugin(code: string): Promise<PluginModule['plugin']> {
+        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
         try {
-            // Import the module dynamically
-            const module = await import(/* @vite-ignore */ url);
-            
-            const pluginFunc = module.default;
-            
+            const pluginFunc = (await import(/* @vite-ignore */ url)).default;
             if (typeof pluginFunc !== 'function') {
                 throw new Error('Plugin does not export a default function');
             }
-            
-            return {
-                plugin: pluginFunc,
-                metadata: pluginData.metadata
-            };
+            return pluginFunc;
         } finally {
             URL.revokeObjectURL(url);
         }

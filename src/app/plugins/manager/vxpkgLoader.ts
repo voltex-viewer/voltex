@@ -12,7 +12,7 @@ export interface VxpkgContents {
 }
 
 export class VxpkgLoader {
-    static async loadFromFile(file: File): Promise<VxpkgContents> {
+    static async loadFromFile(file: Blob): Promise<VxpkgContents> {
         const zip = await JSZip.loadAsync(file);
         
         // Read manifest.json

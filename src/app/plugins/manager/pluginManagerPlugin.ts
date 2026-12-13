@@ -4,7 +4,6 @@ import type { PluginManager } from '../../pluginManager';
 import { ConfigUIGenerator } from './configUIGenerator';
 import * as t from 'io-ts';
 import { CustomPluginStorage } from './customPluginStorage';
-import { VxpkgLoader } from './vxpkgLoader';
 import { GitHubReleaseLoader } from './gitHubReleaseLoader';
 
 const pluginManagerConfigSchema = t.type({
@@ -110,9 +109,9 @@ async function loadCustomPlugins(): Promise<void> {
     try {
         const plugins = await customPluginStorage.getAllPlugins();
         
-        for (const [name, pluginData] of plugins) {
+        for (const [name, pkg] of plugins) {
             try {
-                const pluginModule = await customPluginStorage.loadPluginModule(pluginData);
+                const pluginModule = await CustomPluginStorage.loadPluginModule(pkg);
                 pluginManager.registerPluginType(pluginModule);
                 customPluginNames.add(name);
             } catch (error) {
@@ -129,8 +128,8 @@ async function checkForUpdates(): Promise<void> {
 
     const plugins = await customPluginStorage.getAllPlugins();
     
-    for (const [name, pluginData] of plugins) {
-        const url = pluginData.metadata.url;
+    for (const [name, pkg] of plugins) {
+        const url = pkg.manifest.url;
         if (!url) continue;
 
         try {
@@ -138,7 +137,7 @@ async function checkForUpdates(): Promise<void> {
             if (!release) continue;
 
             const latestVersion = GitHubReleaseLoader.parseVersion(release.tag_name);
-            const currentVersion = pluginData.metadata.version;
+            const currentVersion = pkg.manifest.version;
 
             if (GitHubReleaseLoader.compareVersions(currentVersion, latestVersion) < 0) {
                 availableUpdates.set(name, latestVersion);
@@ -155,38 +154,31 @@ async function checkForUpdates(): Promise<void> {
 
 async function handleVxpkgUpload(file: File): Promise<void> {
     try {
-        const contents = await VxpkgLoader.loadFromFile(file);
-        const metadata = contents.manifest;
+        const pkg = await CustomPluginStorage.parsePackage(new Uint8Array(await file.arrayBuffer()));
+        const metadata = pkg.manifest;
+        await customPluginStorage.savePlugin(pkg);
+        const pluginModule = await CustomPluginStorage.loadPluginModule(pkg);
         
-        // Save to OPFS
-        await customPluginStorage.savePlugin(metadata.name, contents.code, metadata);
-        
-        // Load the plugin module
-        const pluginData = await customPluginStorage.getPlugin(metadata.name);
-        if (pluginData) {
-            const pluginModule = await customPluginStorage.loadPluginModule(pluginData);
-            
-            // Check if plugin already exists
-            const existingPlugin = pluginManager?.getAvailablePlugins().find(p => p.metadata.name === metadata.name);
-            if (existingPlugin) {
-                // Disable existing plugin first
-                const enabledPlugin = pluginManager?.getPlugins().find(p => p.metadata.name === metadata.name);
-                if (enabledPlugin) {
-                    pluginManager?.disablePlugin(enabledPlugin);
-                }
+        // Check if plugin already exists
+        const existingPlugin = pluginManager?.getAvailablePlugins().find(p => p.metadata.name === metadata.name);
+        if (existingPlugin) {
+            // Disable existing plugin first
+            const enabledPlugin = pluginManager?.getPlugins().find(p => p.metadata.name === metadata.name);
+            if (enabledPlugin) {
+                pluginManager?.disablePlugin(enabledPlugin);
             }
-            
-            // Register the new/updated plugin
-            pluginManager?.registerPluginType(pluginModule);
-            customPluginNames.add(metadata.name);
-            
-            // Enable the plugin
-            await pluginManager?.enablePlugin(pluginModule);
-            savePluginState(metadata.name, true);
-            
-            refreshPluginList();
-            context?.requestRender();
         }
+        
+        // Register the new/updated plugin
+        pluginManager?.registerPluginType(pluginModule);
+        customPluginNames.add(metadata.name);
+        
+        // Enable the plugin
+        await pluginManager?.enablePlugin(pluginModule);
+        savePluginState(metadata.name, true);
+        
+        refreshPluginList();
+        context?.requestRender();
     } catch (error) {
         console.error('Failed to upload plugin:', error);
         alert(`Failed to upload plugin: ${error instanceof Error ? error.message : String(error)}`);
@@ -220,14 +212,14 @@ async function deleteCustomPlugin(pluginName: string): Promise<void> {
 async function openPluginUpdate(pluginName: string): Promise<void> {
     if (!pluginManager || !customPluginStorage) return;
 
-    const pluginData = await customPluginStorage.getPlugin(pluginName);
-    if (!pluginData || !pluginData.metadata.url) {
+    const url = pluginManager.getAvailablePlugins().find(p => p.metadata.name === pluginName)?.metadata.url;
+    if (!url) {
         alert('Cannot update plugin: no repository URL found');
         return;
     }
 
     try {
-        const release = await GitHubReleaseLoader.fetchLatestRelease(pluginData.metadata.url);
+        const release = await GitHubReleaseLoader.fetchLatestRelease(url);
         if (!release) {
             alert('Failed to fetch latest release from GitHub');
             return;
