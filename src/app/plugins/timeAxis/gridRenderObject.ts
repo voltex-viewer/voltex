@@ -1,8 +1,9 @@
 import { type RenderContext, RenderObject, type RenderBounds } from "@voltex-viewer/plugin-api";
 import { getAxisTicks } from './timeTicks';
+import type { TimeAxisConfig } from './timeAxisPlugin';
 
 export class GridRenderObject {
-    constructor(parent: RenderObject) {
+    constructor(parent: RenderObject, private config: TimeAxisConfig) {
         parent.addChild({
             zIndex: -50,
             render: this.render.bind(this),
@@ -13,7 +14,7 @@ export class GridRenderObject {
         const { render, state } = context;
         const { gl, utils } = render;
 
-        const ticks = getAxisTicks(state, bounds.width);
+        const ticks = getAxisTicks(state, bounds.width, this.config.timeZone);
         const realtime = state.timeMode === 'realtime';
 
         const normal: number[] = [];

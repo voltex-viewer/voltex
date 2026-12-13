@@ -45,7 +45,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         offset: 0,
         pxPerSecond: 200,
         timeMode: 'relative',
-        timeZone: 'local',
         referenceWallTime: 0,
         displayEndTime: Infinity,
     }

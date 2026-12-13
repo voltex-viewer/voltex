@@ -12,11 +12,17 @@ import { RowImpl } from './rowImpl';
 import { bigPush } from './bigPush';
 import { SidebarEntryImpl } from './verticalSidebar';
 import { SignalMetadataManagerImpl } from './signalMetadataManager';
+import { satisfies } from './pluginDependencies';
 
 interface ActivePlugin {
     pluginFunction: PluginFunction;
     metadata: PluginMetadata;
     context: PluginContext;
+    exports: unknown;
+}
+
+function dependsOn(plugin: { metadata: PluginMetadata }, name: string): boolean {
+    return Object.hasOwn(plugin.metadata.dependencies ?? {}, name);
 }
 
 interface PluginSignalSourceManager extends SignalSourceManager {
@@ -27,6 +33,7 @@ interface PluginSignalSourceManager extends SignalSourceManager {
 interface PluginData {
     rowsChangedCallbacks: RowsChangedCallback[];
     configChangedCallbacks: ((pluginName: string, newConfig: unknown) => void)[];
+    dependenciesChangedCallbacks: (() => void)[];
     beforeRenderCallbacks: (() => boolean)[];
     afterRenderCallbacks: (() => boolean)[];
     sidebarEntries: SidebarEntryArgs[];
@@ -105,7 +112,8 @@ export class PluginManager {
         const plugin: ActivePlugin = {
             pluginFunction: pluginModule.plugin,
             metadata: pluginModule.metadata,
-            context: {} as PluginContext
+            context: {} as PluginContext,
+            exports: undefined,
         };
         
         const context: PluginContext = {
@@ -179,6 +187,19 @@ export class PluginManager {
             loadFiles: async (...files: File[]): Promise<SignalSource[]> => {
                 return this.loadFiles(...files);
             },
+            getExports: <T>(name: string): T | undefined => {
+                if (!dependsOn(plugin, name)) {
+                    throw new Error(`${plugin.metadata.name} can only use the exports of its dependencies: add ${name} to its dependencies`);
+                }
+                const range = plugin.metadata.dependencies![name];
+                const dependency = this.plugins.find(p => p.metadata.name === name);
+                if (!dependency) return undefined;
+                return satisfies(dependency.metadata.version, range) ? dependency.exports as T : undefined;
+            },
+            onDependenciesChanged: (callback: () => void) => {
+                const data = this.pluginData.get(plugin)!;
+                data.dependenciesChangedCallbacks.push(callback);
+            },
         };
 
         plugin.context = context;
@@ -187,6 +208,7 @@ export class PluginManager {
         this.pluginData.set(plugin, {
             rowsChangedCallbacks: [],
             configChangedCallbacks: [],
+            dependenciesChangedCallbacks: [],
             beforeRenderCallbacks: [],
             afterRenderCallbacks: [],
             sidebarEntries: [],
@@ -200,12 +222,11 @@ export class PluginManager {
         });
         
         try {
-            const result = pluginModule.plugin(context);
-            if (typeof(result) === "object") {
-                await result
-            }
+            plugin.exports = await pluginModule.plugin(context);
         } catch (error) {
-            console.error(`Error occurred while initializing plugin ${plugin.metadata.name}:`, error);
+            this.disablePlugin(plugin);
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`${plugin.metadata.name} failed to start: ${message}`, { cause: error });
         }
         
         // Notify plugin about existing rows
@@ -222,6 +243,8 @@ export class PluginManager {
             }
         }
         
+        this.warnAboutVersions(plugin);
+        this.notifyDependents(plugin.metadata.name);
         return plugin;
     }
 
@@ -257,6 +280,30 @@ export class PluginManager {
         
         this.plugins.splice(pluginIndex, 1);
         this.pluginData.delete(plugin);
+        this.notifyDependents(plugin.metadata.name);
+    }
+
+    private warnAboutVersions(plugin: ActivePlugin): void {
+        for (const dependent of this.plugins) {
+            for (const [name, range] of Object.entries(dependent.metadata.dependencies ?? {})) {
+                const dependency = this.plugins.find(p => p.metadata.name === name);
+                if ((dependent === plugin || dependency === plugin) && dependency && !satisfies(dependency.metadata.version, range)) {
+                    console.warn(`${dependent.metadata.name} needs ${name} ${range}, but version ${dependency.metadata.version} is enabled, so it won't be used`);
+                }
+            }
+        }
+    }
+
+    private notifyDependents(pluginName: string): void {
+        for (const dependent of this.plugins.filter(p => dependsOn(p, pluginName))) {
+            for (const callback of this.pluginData.get(dependent)?.dependenciesChangedCallbacks ?? []) {
+                try {
+                    callback();
+                } catch (error) {
+                    console.error(`Error in dependenciesChanged callback of plugin ${dependent.metadata.name}:`, error);
+                }
+            }
+        }
     }
 
     private onRowsChanged(event: RowChangedEvent): void {
@@ -578,5 +625,7 @@ export class PluginManager {
                 console.error(`Error in configChanged callback of plugin ${plugin.metadata.name}:`, error);
             }
         }
+
+        this.notifyDependents(pluginName);
     }
 }

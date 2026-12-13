@@ -4,11 +4,7 @@ import { displayValue, type NeighbourCache } from '@voltex-viewer/signal-utils';
 import { nameSeparator } from '../../displayNames';
 import type { CursorRenderObject } from './cursorRenderObject';
 import type { CursorConfig } from './cursorPlugin';
-import { formatInstant } from './timeFormat';
-
-function formatSigned(seconds: number): string {
-    return (seconds >= 0 ? '+' : '') + seconds.toFixed(6);
-}
+import { timeAxisPluginName, type TimeAxisApi } from './timeAxisApi';
 
 export class CursorSidebar {
     private container: HTMLElement | null = null;
@@ -262,6 +258,10 @@ export class CursorSidebar {
 
         // Add timestamp row
         const { state } = this.context;
+        const time: TimeAxisApi = this.context.getExports<TimeAxisApi>(timeAxisPluginName) ?? {
+            formatTime: seconds => seconds.toFixed(6),
+            formatDuration: seconds => (seconds >= 0 ? '+' : '') + seconds.toFixed(6),
+        };
         const realtime = state.timeMode === 'realtime';
         const timestampRow = document.createElement('tr');
         const timestampLabel = document.createElement('td');
@@ -277,13 +277,9 @@ export class CursorSidebar {
                 const previousPosition = this.cursors[cursorIndex - 1].getPosition();
                 timestampCell.textContent = position === null || previousPosition === null
                     ? '-'
-                    : formatSigned(position - previousPosition);
+                    : time.formatDuration(position - previousPosition);
             } else {
-                timestampCell.textContent = position === null
-                    ? '-'
-                    : realtime
-                        ? formatInstant(state.referenceWallTime + position, state.timeZone)
-                        : position.toFixed(6);
+                timestampCell.textContent = position === null ? '-' : time.formatTime(position);
             }
             timestampRow.appendChild(timestampCell);
         });

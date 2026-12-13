@@ -1,11 +1,12 @@
 import { RenderObject, type RenderBounds, type RenderContext } from "@voltex-viewer/plugin-api";
 import { getAxisTicks } from './timeTicks';
+import type { TimeAxisConfig } from './timeAxisPlugin';
 
 export class TimeAxisRenderObject {
     static readonly rowHeight = 14;
     static readonly gap = 4;
 
-    constructor(parent: RenderObject) {
+    constructor(parent: RenderObject, private config: TimeAxisConfig) {
         parent.addChild({
             zIndex: -100, // Render behind other objects
             render: this.render.bind(this),
@@ -20,7 +21,7 @@ export class TimeAxisRenderObject {
         const { render, state } = context;
         const { gl, utils } = render;
 
-        const ticks = getAxisTicks(state, bounds.width);
+        const ticks = getAxisTicks(state, bounds.width, this.config.timeZone);
         const rowHeight = TimeAxisRenderObject.rowHeight;
         const gap = TimeAxisRenderObject.gap;
 

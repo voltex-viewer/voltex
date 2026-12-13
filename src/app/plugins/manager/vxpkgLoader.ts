@@ -28,6 +28,11 @@ export class VxpkgLoader {
         if (!manifest.name || !manifest.version || !manifest.main) {
             throw new Error('Invalid manifest.json: missing required fields (name, version, main)');
         }
+        const dependencies: unknown = manifest.dependencies;
+        if (dependencies !== undefined && (typeof dependencies !== 'object' || dependencies === null || Array.isArray(dependencies)
+            || Object.values(dependencies).some(range => typeof range !== 'string'))) {
+            throw new Error('Invalid manifest.json: dependencies must map plugin names to version ranges');
+        }
         
         // Read main plugin file
         const mainFile = zip.file(manifest.main);

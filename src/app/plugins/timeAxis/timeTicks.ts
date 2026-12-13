@@ -191,7 +191,7 @@ function pickTier(pxPerSecond: number): Tier {
         tiers[0]);
 }
 
-function resolveZone(timeZone: string): string {
+export function resolveZone(timeZone: string): string {
     return timeZone === 'local' || timeZone === '' ? Temporal.Now.timeZoneId() : timeZone;
 }
 
@@ -209,6 +209,16 @@ function getFormatter(zone: string, opts: Intl.DateTimeFormatOptions): Intl.Date
 // en-CA joins date and time with ", "; normalise to a plain space for ISO-style output.
 function formatLabel(fmt: Intl.DateTimeFormat, epochMs: number): string {
     return fmt.format(new Date(epochMs)).replace(/,\s+/g, ' ');
+}
+
+const instantOpts: Intl.DateTimeFormatOptions = {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
+};
+
+/** A full wall-clock timestamp, ISO-style with milliseconds, e.g. "2020-10-23 16:00:14.500" */
+export function formatInstant(epochSeconds: number, zone: string): string {
+    return formatLabel(getFormatter(zone, instantOpts), Math.round(epochSeconds * 1000));
 }
 
 const dateHourMinuteOpts: Intl.DateTimeFormatOptions = {
@@ -306,8 +316,8 @@ function getRealtimeSplitTicks(state: WaveformState, width: number, zone: string
     );
 }
 
-function getRealtimeTicks(state: WaveformState, width: number): AxisTicks {
-    const zone = resolveZone(state.timeZone);
+function getRealtimeTicks(state: WaveformState, width: number, timeZone: string): AxisTicks {
+    const zone = resolveZone(timeZone);
     // getGridSpacing chooses the ~2500px "major" spacing of the relative display. When that is
     // sub-minute, use the relative-style split; otherwise use the calendar two-tier layout.
     const gridSpacing = getGridSpacing(state.pxPerSecond);
@@ -318,6 +328,6 @@ function getRealtimeTicks(state: WaveformState, width: number): AxisTicks {
 
 // ---------------------------------------------------------------------------------------------
 
-export function getAxisTicks(state: WaveformState, width: number): AxisTicks {
-    return state.timeMode === 'realtime' ? getRealtimeTicks(state, width) : getRelativeTicks(state, width);
+export function getAxisTicks(state: WaveformState, width: number, timeZone: string): AxisTicks {
+    return state.timeMode === 'realtime' ? getRealtimeTicks(state, width, timeZone) : getRelativeTicks(state, width);
 }

@@ -1,5 +1,5 @@
 import { getAvailablePlugins } from '..';
-import type { PluginContext, SidebarEntryArgs } from '@voltex-viewer/plugin-api';
+import type { PluginContext, PluginModule, SidebarEntryArgs } from '@voltex-viewer/plugin-api';
 import type { PluginManager } from '../../pluginManager';
 import { ConfigUIGenerator } from './configUIGenerator';
 import * as t from 'io-ts';
@@ -259,7 +259,11 @@ async function restorePluginStates() {
         const currentlyEnabled = pluginManager.getPlugins().some(p => p.metadata.name === pluginName);
         
         if (shouldBeEnabled && !currentlyEnabled) {
-            await pluginManager.enablePlugin(pluginModule);
+            try {
+                await pluginManager.enablePlugin(pluginModule);
+            } catch (error) {
+                console.error(`Couldn't enable ${pluginName}:`, error);
+            }
         } else if (!shouldBeEnabled && currentlyEnabled) {
             const enabledPlugin = pluginManager.getPlugins().find(p => p.metadata.name === pluginName);
             if (enabledPlugin) {
@@ -504,15 +508,31 @@ async function togglePlugin(pluginName: string, toggleElement: HTMLElement) {
     } else {
         const pluginModule = pluginManager.getAvailablePlugins().find(p => p.metadata.name === pluginName);
         if (pluginModule) {
-            await pluginManager.enablePlugin(pluginModule);
-            toggleElement.classList.add('enabled');
-            savePluginState(pluginName, true);
+            try {
+                await pluginManager.enablePlugin(pluginModule);
+                toggleElement.classList.add('enabled');
+                savePluginState(pluginName, true);
+            } catch (error) {
+                alert(`Couldn't enable ${pluginName}: ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
     }
     refreshPluginList();
     if (context) {
         context.requestRender();
     }
+}
+
+function dependencySummary(pluginModule: PluginModule, all: PluginModule[]): string {
+    const displayName = (name: string) => all.find(p => p.metadata.name === name)?.metadata.displayName ?? name;
+    const uses = Object.keys(pluginModule.metadata.dependencies ?? {}).map(displayName);
+    const usedBy = all
+        .filter(p => Object.hasOwn(p.metadata.dependencies ?? {}, pluginModule.metadata.name))
+        .map(p => p.metadata.displayName ?? p.metadata.name);
+    return [
+        uses.length > 0 ? `Works with: ${uses.join(', ')}` : '',
+        usedBy.length > 0 ? `Used by: ${usedBy.join(', ')}` : '',
+    ].filter(Boolean).join('\n');
 }
 
 function renderPluginList(): void {
@@ -526,74 +546,74 @@ function renderPluginList(): void {
     for (const pluginModule of pluginManager.getAvailablePlugins().sort((a, b) => (a.metadata.displayName || a.metadata.name).localeCompare(b.metadata.displayName || b.metadata.name))) {
         const pluginItem = document.createElement('div');
         pluginItem.className = 'plugin-item';
-        pluginItem.setAttribute('data-plugin-name', pluginModule.metadata.name.toLowerCase());
-        
-        const isPluginManager = pluginModule.metadata.name === 'Plugin Manager';
-        const isVoltexCore = pluginModule.metadata.name === 'Voltex';
+        const isPluginManager = pluginModule.metadata.name === '@voltex-viewer/manager-plugin';
+        const isVoltexCore = pluginModule.metadata.name === '@voltex-viewer/voltex';
         const canBeToggled = !isPluginManager && !isVoltexCore;
         const enabledPlugin = pluginManager!.getPlugins().find(p => p.metadata.name === pluginModule.metadata.name);
         const isEnabled = !!enabledPlugin;
         const hasConfig = pluginManager!.getConfigManager().hasConfig(pluginModule.metadata.name);
         const isCustomPlugin = customPluginNames.has(pluginModule.metadata.name);
         const displayName = pluginModule.metadata.displayName || pluginModule.metadata.name;
+        pluginItem.setAttribute('data-plugin-name', pluginModule.metadata.name.toLowerCase());
         const hasUpdate = availableUpdates.has(pluginModule.metadata.name);
         const updateVersion = availableUpdates.get(pluginModule.metadata.name);
         
-        pluginItem.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #2c313a; border-radius: 6px; border: 1px solid #374151;">
-            <span style="color: #e5e7eb; font-weight: 400; font-size: 13px; display: flex; align-items: center; overflow: hidden; flex: 1; min-width: 0;">
-            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${displayName}</span>
-            </span>
-            <div style="display: flex; align-items: center;">
-            ${hasUpdate ? `
-            <div class="update-icon" data-plugin="${pluginModule.metadata.name}" title="Update available: v${updateVersion}">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" stroke="none">
-                <path d="M8 1c.55 0 1 .45 1 1v5.59l1.29-1.29a1 1 0 111.41 1.41l-3 3a1 1 0 01-1.41 0l-3-3a1 1 0 111.41-1.41L7 7.59V2c0-.55.45-1 1-1z"/>
-                <rect x="2" y="11" width="12" height="3" rx="1.5"/>
-            </svg>
-            </div>
-            ` : ''}
-            ${hasConfig || isCustomPlugin ? `
-            <div class="config-button" data-plugin="${pluginModule.metadata.name}" title="Configure plugin">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/>
-            </svg>
-            </div>
-            ` : ''}
-            ${canBeToggled ? 
-            `<div class="toggle-switch ${isEnabled ? 'enabled' : ''}" data-plugin="${pluginModule.metadata.name}"></div>` :
-            `<div style="width: 40px;"></div>`
-            }
-            </div>
-            </div>
-        `;
+        const inner = document.createElement('div');
+        inner.style.cssText = 'display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #2c313a; border-radius: 6px; border: 1px solid #374151;';
 
-        const toggleSwitch = pluginItem.querySelector('.toggle-switch') as HTMLElement;
-        if (toggleSwitch) {
-            toggleSwitch.addEventListener('click', () => {
-                return togglePlugin(pluginModule.metadata.name, toggleSwitch);
-            });
-        }
+        const nameSpan = document.createElement('span');
+        nameSpan.style.cssText = 'color: #e5e7eb; font-weight: 400; font-size: 13px; display: flex; align-items: center; overflow: hidden; flex: 1; min-width: 0;';
+        const nameInner = document.createElement('span');
+        nameInner.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+        nameInner.textContent = displayName;
+        nameSpan.appendChild(nameInner);
+        const dependencies = dependencySummary(pluginModule, pluginManager!.getAvailablePlugins());
+        if (dependencies) nameSpan.title = dependencies;
 
-        // Add update icon event listener
-        const updateIcon = pluginItem.querySelector('.update-icon') as HTMLElement;
-        if (updateIcon) {
+        const actionsDiv = document.createElement('div');
+        actionsDiv.style.cssText = 'display: flex; align-items: center;';
+
+        if (hasUpdate) {
+            const updateIcon = document.createElement('div');
+            updateIcon.className = 'update-icon';
+            updateIcon.setAttribute('title', `Update available: v${updateVersion}`);
+            updateIcon.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" stroke="none"><path d="M8 1c.55 0 1 .45 1 1v5.59l1.29-1.29a1 1 0 111.41 1.41l-3 3a1 1 0 01-1.41 0l-3-3a1 1 0 111.41-1.41L7 7.59V2c0-.55.45-1 1-1z"/><rect x="2" y="11" width="12" height="3" rx="1.5"/></svg>`;
             updateIcon.addEventListener('click', async () => {
                 await openPluginUpdate(pluginModule.metadata.name);
             });
+            actionsDiv.appendChild(updateIcon);
         }
 
-        // Add config button event listener
-        const configButton = pluginItem.querySelector('.config-button') as HTMLElement;
-        if (configButton) {
+        if (hasConfig || isCustomPlugin) {
+            const configButton = document.createElement('div');
+            configButton.className = 'config-button';
+            configButton.setAttribute('title', 'Configure plugin');
+            configButton.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg>`;
             configButton.addEventListener('click', () => {
                 showConfigView(pluginModule.metadata.name);
             });
+            actionsDiv.appendChild(configButton);
         }
+
+        if (canBeToggled) {
+            const toggleSwitch = document.createElement('div');
+            toggleSwitch.className = `toggle-switch${isEnabled ? ' enabled' : ''}`;
+            toggleSwitch.addEventListener('click', () => togglePlugin(pluginModule.metadata.name, toggleSwitch));
+            actionsDiv.appendChild(toggleSwitch);
+        } else {
+            const spacer = document.createElement('div');
+            spacer.style.width = '40px';
+            actionsDiv.appendChild(spacer);
+        }
+
+        inner.appendChild(nameSpan);
+        inner.appendChild(actionsDiv);
+        pluginItem.appendChild(inner);
 
         pluginListContainer.appendChild(pluginItem);
     }
 }
+
 
 function filterPlugins(searchTerm: string): void {
     if (!sidebarContainer) return;

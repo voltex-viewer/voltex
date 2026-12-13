@@ -214,6 +214,13 @@ export interface PluginContext {
     registerFileOpenHandler(handler: FileOpenHandler): void;
     registerFileSaveHandler(handler: FileSaveHandler): void;
     registerCommand(command: Command): void;
+    /**
+     * The exports of a dependency, or undefined if it isn't enabled or its version isn't in the declared range.
+     * Throws if `name` isn't in this plugin's dependencies.
+     */
+    getExports<T>(name: string): T | undefined;
+    /** Called when a dependency is enabled or disabled, or its config changes */
+    onDependenciesChanged(callback: () => void): void;
 }
 
 export interface RenderObject {
@@ -237,9 +244,10 @@ export interface PluginMetadata {
     description?: string | undefined;
     author?: string | undefined;
     url?: string | undefined;
+    dependencies?: Record<string, string> | undefined;
 }
 
-export type PluginFunction = (context: PluginContext) => void | Promise<void>;
+export type PluginFunction = (context: PluginContext) => unknown;
 
 export interface PluginModule {
     plugin: PluginFunction;
@@ -251,8 +259,6 @@ export interface WaveformState {
     pxPerSecond: number,
     /** Whether the time axis shows relative seconds or absolute wall-clock dates */
     timeMode: 'relative' | 'realtime',
-    /** IANA timezone name used for real-time display, or 'local' for the browser's zone */
-    timeZone: string,
     /** Wall-clock origin (unix seconds, UTC) of the internal time coordinate */
     referenceWallTime: number,
     /** Signals are drawn up to this time */

@@ -106,7 +106,6 @@ export class RowContainerRenderObject {
                 this.setLabelWidth(voltexCfg.labelAreaWidth);
                 if (this.state.timeMode !== voltexCfg.timeMode) this.displayEndStale = true;
                 this.state.timeMode = voltexCfg.timeMode;
-                this.state.timeZone = voltexCfg.timeZone;
                 this.requestRender();
             }
         });

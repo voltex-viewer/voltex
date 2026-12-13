@@ -123,6 +123,7 @@ export default (context: PluginContext): void => {
     // Shared by the cursors and the sidebar, which look up samples at the same times
     const neighbours = new NeighbourCache();
     const cursorSidebar = new CursorSidebar(context, cursors, removeCursor, config, neighbours);
+    context.onDependenciesChanged(() => cursorSidebar.updateContent());
     
     context.addSidebarEntry({
         title: 'Cursors',
