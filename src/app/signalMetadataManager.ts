@@ -31,9 +31,12 @@ type InternalSignalMetadata = {
 
 export class SignalMetadataManagerImpl implements SignalMetadataManager {
     private metadata = new Map<string, InternalSignalMetadata>();
+    private signalMetadata = new WeakMap<Signal, SignalMetadata>();
     private displayNames = new Map<Signal, string[]>();
 
     get(signal: Signal): SignalMetadata {
+        const cached = this.signalMetadata.get(signal);
+        if (cached) return cached;
         const key = metadataKey(signal);
         let internalMetadata = this.metadata.get(key);
         if (!internalMetadata) {
@@ -45,7 +48,7 @@ export class SignalMetadataManagerImpl implements SignalMetadataManager {
             this.metadata.set(key, internalMetadata);
         }
 
-        return new Proxy(internalMetadata, {
+        const metadata = new Proxy(internalMetadata, {
             get: (target, prop) => {
                 if (prop === 'renderMode') {
                     const value = target.renderMode;
@@ -75,6 +78,8 @@ export class SignalMetadataManagerImpl implements SignalMetadataManager {
                 return true;
             },
         }) as SignalMetadata;
+        this.signalMetadata.set(signal, metadata);
+        return metadata;
     }
 
     set(signal: Signal, metadata: SignalMetadata): void {
