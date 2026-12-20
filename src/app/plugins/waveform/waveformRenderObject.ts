@@ -41,6 +41,13 @@ export class WaveformRenderObject {
         parent.addChild({
             zIndex: zIndex,
             render: (context, bounds) => clipToDisplayEnd(context, () => this.render(context, bounds)),
+            dispose: () => {
+                this.lineVAO?.delete();
+                this.bevelVAO?.delete();
+                this.dotVAO?.delete();
+                this.blockVAO?.delete();
+                this.expandedController?.dispose();
+            },
         });
         // Separate child for expanded text to render above highlights
         parent.addChild({
