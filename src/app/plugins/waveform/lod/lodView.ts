@@ -243,37 +243,43 @@ function lowerBound(time: Float64Array, t: number): number {
 // A column with several points was drawn as a vertical stroke, so stretched it becomes a block spanning its
 // points and the lines into it from adjacent columns
 function addCoarse(piece: Piece, nullValue: number | undefined, out: GeometryWriter): void {
-    const { tile: coarse, start, end } = piece;
+    const { tile: { time, value, exact }, start, end } = piece;
     const width = Math.pow(2, piece.level);
-
-    const columns: { column: number; first: number; last: number }[] = [];
-    for (let i = 0; i < coarse.time.length; i++) {
-        const column = Math.floor(coarse.time[i] / width);
-        const previous = columns[columns.length - 1];
-        if (previous?.column === column) previous.last = i + 1;
-        else columns.push({ column, first: i, last: i + 1 });
-    }
-
+    const columnOf = (i: number) => Math.floor(time[i] / width);
     const addPoint = (i: number) => {
-        if (coarse.time[i] >= start && coarse.time[i] < end) {
-            out.point({ time: coarse.time[i], value: coarse.value[i], exact: coarse.exact?.[i] }, NaN);
+        if (time[i] >= start && time[i] < end) {
+            out.point({ time: time[i], value: value[i], exact: exact?.[i] }, NaN);
         }
     };
-    columns.forEach(({ column, first, last }, c) => {
-        const blockStart = Math.max(start, column * width);
-        const blockEnd = Math.min(end, (column + 1) * width);
-        if (blockStart >= blockEnd) return;
+
+    // Many pieces share a coarse tile, so only look at this piece's columns
+    let first = lowerBound(time, Math.floor(start / width) * width);
+    let column = columnOf(first);
+    while (first < time.length && column * width < end) {
+        let last = first + 1;
+        while (last < time.length && columnOf(last) === column) last++;
+        const next = columnOf(last);
 
         addPoint(first);
-        if (last - first === 1) return;
-
-        const values = Array.from(coarse.value.subarray(first, last));
-        if (columns[c - 1]?.column === column - 1) values.push(coarse.value[columns[c - 1].last - 1]);
-        if (columns[c + 1]?.column === column + 1) values.push(coarse.value[columns[c + 1].first]);
-        const drawn = values.filter(v => v !== nullValue);
-        if (drawn.length > 0) {
-            out.block(blockStart, blockEnd, Math.min(...drawn), Math.max(...drawn));
+        if (last - first > 1) {
+            // Include the points either side if they're in the next column over
+            const from = first > 0 && columnOf(first - 1) === column - 1 ? first - 1 : first;
+            const to = next === column + 1 ? last + 1 : last;
+            let min = Infinity;
+            let max = -Infinity;
+            let drawn = false;
+            for (let i = from; i < to; i++) {
+                if (value[i] === nullValue) continue;
+                min = Math.min(min, value[i]);
+                max = Math.max(max, value[i]);
+                drawn = true;
+            }
+            if (drawn) {
+                out.block(Math.max(start, column * width), Math.min(end, (column + 1) * width), min, max);
+            }
+            addPoint(last - 1);
         }
-        addPoint(last - 1);
-    });
+        first = last;
+        column = next;
+    }
 }
