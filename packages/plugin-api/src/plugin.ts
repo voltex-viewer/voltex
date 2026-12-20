@@ -69,26 +69,6 @@ export enum RenderMode {
     Off = 'off',
 }
 
-export interface MeasureInfo {
-    name: string;
-    startTime: number;
-    endTime: number;
-}
-
-export interface FrameInfo {
-    startTime: number;
-    endTime: number;
-    frameTime: number;
-    measures: MeasureInfo[][];
-}
-
-export interface ReadOnlyRenderProfiler {
-    readonly lastFrame: FrameInfo | null;
-    getFilteredFrameRenderTime(): number;
-    startMeasure(name: string): void;
-    endMeasure(): void;
-}
-
 export interface Row {
     readonly height: number;
     readonly signals: Signal[];
@@ -196,7 +176,6 @@ export interface PluginContext {
     webgl: WebGlContext;
     signalMetadata: SignalMetadataManager;
     signalSources: SignalSourceManager;
-    renderProfiler: ReadOnlyRenderProfiler;
     rootRenderObject: RenderObject,
     onRowsChanged(callback: RowsChangedCallback): void;
     onConfigChanged(callback: (pluginName: string, newConfig: unknown) => void): void;

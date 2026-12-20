@@ -13,8 +13,6 @@ import TimeAxisFunction from './timeAxis/timeAxisPlugin';
 import TimeAxisMetadata from './timeAxis/plugin.json';
 import WaveformLabelsFunction from './waveformLabels/waveformLabelsPlugin';
 import WaveformLabelsMetadata from './waveformLabels/plugin.json';
-import ProfilerFunction from './profiler/profilerPlugin';
-import ProfilerMetadata from './profiler/plugin.json';
 import mdfLoaderFunction from './mdfLoader/mdfLoaderPlugin';
 import mdfLoaderMetadata from './mdfLoader/plugin.json';
 import mdfBlockViewerFunction from './mdfBlockViewer/mdfBlockViewerPlugin';
@@ -63,11 +61,6 @@ const waveformLabelsPlugin: PluginModule = {
     metadata: WaveformLabelsMetadata
 };
 
-const profilerPlugin: PluginModule = {
-    plugin: ProfilerFunction,
-    metadata: ProfilerMetadata
-};
-
 const mdfLoaderPlugin: PluginModule = {
     plugin: mdfLoaderFunction,
     metadata: mdfLoaderMetadata
@@ -107,7 +100,6 @@ export function getAvailablePlugins(): PluginModule[] {
         waveformRendererPlugin,
         waveformLabelsPlugin,
         demoSignalsPlugin,
-        profilerPlugin,
         mdfLoaderPlugin,
         mdfBlockViewerPlugin,
         csvLoaderPlugin,

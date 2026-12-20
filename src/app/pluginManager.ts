@@ -1,11 +1,10 @@
-import type { PluginModule, PluginContext, RowsChangedCallback, SidebarEntryArgs, PluginFunction, PluginMetadata, SignalSourceManager, SignalSource, SignalsAvailableChangedCallback, SignalsAvailableChangedEvent, Row, RowParameters, RowInsert, ReadOnlyRenderProfiler, FileOpenHandler, FileSaveHandler, Command, WritableFile } from '@voltex-viewer/plugin-api';
+import type { PluginModule, PluginContext, RowsChangedCallback, SidebarEntryArgs, PluginFunction, PluginMetadata, SignalSourceManager, SignalSource, SignalsAvailableChangedCallback, SignalsAvailableChangedEvent, Row, RowParameters, RowInsert, FileOpenHandler, FileSaveHandler, Command, WritableFile } from '@voltex-viewer/plugin-api';
 import type { SignalSourceManagerImpl } from './signalSourceManagerImpl';
 import { RenderObjectImpl } from './renderObject';
 import type { WebGlContext, WaveformState } from "@voltex-viewer/plugin-api";
 import { RowChangedEvent } from './rowManager';
 import { PluginConfigManager } from './pluginConfigManager';
 import { CommandManager } from './commandManager';
-import type { RenderProfiler } from './renderProfiler';
 import * as t from 'io-ts';
 import { RowContainerRenderObject } from './rowContainerRenderObject';
 import { RowImpl } from './rowImpl';
@@ -67,7 +66,6 @@ export class PluginManager {
         private onSidebarEntryAdded: (entry: SidebarEntryArgs) => SidebarEntryImpl,
         private onSidebarEntryRemoved: (entry: SidebarEntryImpl) => void,
         private requestRender: () => void,
-        private renderProfiler: RenderProfiler,
         private configManager: PluginConfigManager,
         private commandManager: CommandManager,
     ) {
@@ -120,7 +118,6 @@ export class PluginManager {
             webgl: this.webgl,
             signalMetadata: this.signalMetadata,
             signalSources: this.createPluginSignalSourceManager(plugin),
-            renderProfiler: this.createReadOnlyRenderProfiler(),
             rootRenderObject: this.rootRenderObject,
             onRowsChanged: (callback: RowsChangedCallback) => {
                 const data = this.pluginData.get(plugin)!;
@@ -429,33 +426,29 @@ export class PluginManager {
         };
     }
 
-    onBeforeRender(profiler: ReadOnlyRenderProfiler): boolean {
+    onBeforeRender(): boolean {
         let needsMoreRender = false;
         for (const plugin of this.plugins) {
             const data = this.pluginData.get(plugin);
             if (!data) continue;
             for (const callback of data.beforeRenderCallbacks) {
-                profiler.startMeasure(`beforeRender-${plugin.metadata.name}`);
                 if (callback()) {
                     needsMoreRender = true;
                 }
-                profiler.endMeasure();
             }
         }
         return needsMoreRender;
     }
 
-    onAfterRender(profiler: ReadOnlyRenderProfiler): boolean {
+    onAfterRender(): boolean {
         let needsMoreRender = false;
         for (const plugin of this.plugins) {
             const data = this.pluginData.get(plugin);
             if (!data) continue;
             for (const callback of data.afterRenderCallbacks) {
-                profiler.startMeasure(`afterRender-${plugin.metadata.name}`);
                 if (callback()) {
                     needsMoreRender = true;
                 }
-                profiler.endMeasure();
             }
         }
         return needsMoreRender;
@@ -506,24 +499,6 @@ export class PluginManager {
 
     getConfigManager(): PluginConfigManager {
         return this.configManager;
-    }
-
-    private createReadOnlyRenderProfiler(): ReadOnlyRenderProfiler {
-        const profiler = this.renderProfiler;
-        return {
-            get lastFrame() {
-                return profiler.lastFrame;
-            },
-            getFilteredFrameRenderTime: (): number => {
-                return this.renderProfiler.getFilteredFrameRenderTime();
-            },
-            startMeasure: (name: string): void => {
-                this.renderProfiler.startMeasure(name);
-            },
-            endMeasure: (): void => {
-                this.renderProfiler.endMeasure();
-            }
-        };
     }
 
     async loadFiles(...files: File[]): Promise<SignalSource[]> {

@@ -7,7 +7,6 @@ import { SignalCache } from './signalCache';
 import { WebGLUtilsImpl } from './webGLUtils';
 import { PluginManager } from './pluginManager';
 import { setPluginManager } from './plugins/manager/pluginManagerPlugin';
-import { RenderProfiler } from './renderProfiler';
 import PluginManagerFunction from './plugins/manager/pluginManagerPlugin';
 import PluginManagerMetadata from './plugins/manager/plugin.json';
 import { RowContainerRenderObject } from './rowContainerRenderObject';
@@ -30,7 +29,6 @@ export class Renderer {
     public readonly pluginManager: PluginManager;
     private signalMetadata: SignalMetadataManagerImpl;
     private signalSources: SignalSourceManagerImpl;
-    private renderProfiler: RenderProfiler;
     private rootRenderObject: RenderObjectImpl;
     private rowContainer: RowContainerRenderObject;
     private mouseButtonsPressed: number = 0;
@@ -51,8 +49,6 @@ export class Renderer {
     ) {
         this.canvas = canvas;
         
-        this.renderProfiler = new RenderProfiler();
-        
         // Create root render object
         this.rootRenderObject = new RenderObjectImpl(null, { });
         
@@ -62,12 +58,7 @@ export class Renderer {
             throw new Error('WebGL2 not supported');
         }
 
-        const webglUtils = new WebGLUtilsImpl(gl);
-        
-        // Profile all WebGLUtils function calls
-        const proxiedWebglUtils = this.renderProfiler.createProxy(webglUtils, 'webgl');
-        
-        this.webglUtils = proxiedWebglUtils;
+        this.webglUtils = new WebGLUtilsImpl(gl);
         
         this.signalMetadata = new SignalMetadataManagerImpl();
         const signalCache = new SignalCache(this.requestRender);
@@ -79,7 +70,7 @@ export class Renderer {
         
         this.pluginManager = new PluginManager(
             this.state,
-            { gl, utils: proxiedWebglUtils },
+            { gl, utils: this.webglUtils },
             this.signalMetadata,
             this.signalSources,
             this.rowContainer,
@@ -87,7 +78,6 @@ export class Renderer {
             (entry) => this.verticalSidebar.add(entry),
             (entry) => this.verticalSidebar.remove(entry),
             this.requestRender,
-            this.renderProfiler,
             configManager,
             commandManager,
         );
@@ -504,14 +494,13 @@ export class Renderer {
     }
     
     render(): boolean {
-        this.renderProfiler.startFrame();
         this.webglUtils.startFrame();
         
         let renderRequested = false;
 
         // Before plugins, so they prepare the frame for where the view is now
         renderRequested = this.rowContainer.updateView(this.getRootBounds()) || renderRequested;
-        renderRequested = this.pluginManager.onBeforeRender(this.renderProfiler) || renderRequested;
+        renderRequested = this.pluginManager.onBeforeRender() || renderRequested;
         
         const gl = this.canvas.getContext('webgl2');
         if (!gl) {
@@ -543,10 +532,9 @@ export class Renderer {
 
         renderRequested = this.renderRecursive(this.rootRenderObject, baseContext, rootBounds) || renderRequested;
 
-        renderRequested = this.pluginManager.onAfterRender(this.renderProfiler) || renderRequested;
+        renderRequested = this.pluginManager.onAfterRender() || renderRequested;
 
         this.webglUtils.endFrame();
-        this.renderProfiler.endFrame();
 
         return renderRequested;
     }
@@ -554,7 +542,6 @@ export class Renderer {
     private renderRecursive(renderObject: RenderObjectImpl, context: RenderContext, bounds: RenderBounds): boolean {
         let rerenderRequested = false;
 
-        this.renderProfiler.startMeasure("render-" + renderObject.constructor.name);
         let nextContext = context;
         if ('viewport' in renderObject && renderObject.viewport) {
             nextContext = {
@@ -585,7 +572,6 @@ export class Renderer {
             context.viewport[2],
             context.viewport[3]
         );
-        this.renderProfiler.endMeasure();
         
         return rerenderRequested;
     }
