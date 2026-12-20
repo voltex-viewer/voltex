@@ -1,0 +1,292 @@
+.plugin-manager .search-container {
+    position: relative;
+    margin-bottom: 16px;
+}
+
+.plugin-manager .search-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-35%);
+    color: #6b7280;
+    font-size: 14px;
+    pointer-events: none;
+    filter: grayscale(100%);
+}
+
+.plugin-manager .search-input {
+    width: 100%;
+    padding: 10px 10px 10px 36px;
+    background: #2c313a;
+    border: 1px solid #444;
+    color: #e5e7eb;
+    border-radius: 6px;
+    font-size: 13px;
+    box-sizing: border-box;
+}
+
+.plugin-manager .search-input:focus {
+    outline: none;
+    border-color: #6366f1;
+}
+
+.plugin-manager .search-input::placeholder {
+    color: #6b7280;
+}
+
+.toggle-switch {
+    position: relative;
+    width: 40px;
+    height: 20px;
+    background: #374151;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.toggle-switch.enabled {
+    background: #10b981;
+}
+
+.toggle-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    background: white;
+    border-radius: 50%;
+    transition: transform 0.2s;
+}
+
+.toggle-switch.enabled::after {
+    transform: translateX(20px);
+}
+
+.config-button {
+    width: 24px;
+    height: 24px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #9ca3af;
+    transition: all 0.2s;
+    margin-right: 8px;
+}
+
+.config-button:hover {
+    color: #e5e7eb;
+}
+
+.update-icon {
+    width: 16px;
+    height: 16px;
+    color: #3b82f6;
+    margin-right: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.update-icon:hover {
+    color: #60a5fa;
+}
+
+.action-button {
+    padding: 8px 12px;
+    background: #374151;
+    color: #e5e7eb;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.2s;
+    width: 100%;
+    margin-top: 12px;
+}
+
+.action-button:hover {
+    background: #4b5563;
+    border-color: #6b7280;
+}
+
+.config-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+    padding: 8px 0;
+}
+
+.config-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    color: #e5e7eb;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.2s;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin: -4px -8px;
+}
+
+.config-title:hover {
+    background: #374151;
+}
+
+.config-view {
+    display: none;
+}
+
+.config-view.active {
+    display: block;
+}
+
+.list-view {
+    display: block;
+}
+
+.list-view.hidden {
+    display: none;
+}
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+
+.tab {
+    flex: 1;
+    padding: 6px 8px;
+    background: transparent;
+    color: #9ca3af;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.tab:hover {
+    color: #e5e7eb;
+}
+
+.tab.active {
+    background: #374151;
+    color: #e5e7eb;
+    border-color: #4b5563;
+}
+
+.tab-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.tab-list.hidden {
+    display: none;
+}
+
+.plugin-item {
+    padding: 8px;
+    border-radius: 4px;
+    color: #e5e7eb;
+    font-size: 13px;
+}
+
+.plugin-item:hover {
+    background: #2c313a;
+}
+
+.installed-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+}
+
+.row-actions {
+    display: flex;
+    align-items: center;
+}
+
+.row-title,
+.browse-description,
+.browse-publisher {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#browse-list .row-title {
+    font-weight: 600;
+}
+
+.browse-description,
+.browse-publisher,
+.browse-status,
+.list-message {
+    color: #9ca3af;
+    font-size: 12px;
+}
+
+.browse-description {
+    margin-top: 2px;
+}
+
+.browse-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 22px;
+    margin-top: 2px;
+}
+
+.list-message {
+    padding: 8px;
+    overflow-wrap: anywhere;
+}
+
+.small-button {
+    padding: 2px 8px;
+    background: #374151;
+    color: #e5e7eb;
+    border: 1px solid #4b5563;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.small-button:hover:not(:disabled) {
+    background: #4b5563;
+}
+
+.small-button:disabled {
+    cursor: default;
+    color: #6b7280;
+}
+
+.refresh-button {
+    display: flex;
+    align-items: center;
+    padding: 4px;
+    background: none;
+    border: none;
+    color: #9ca3af;
+    cursor: pointer;
+}
+
+.refresh-button:hover {
+    color: #e5e7eb;
+}
+
+.refresh-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

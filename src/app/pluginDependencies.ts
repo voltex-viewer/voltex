@@ -37,3 +37,7 @@ export function satisfies(version: string, range: string): boolean {
     }
     return false;
 }
+
+export function supportsApi(range: string): boolean {
+    return satisfies(__PLUGIN_API_VERSION__, range);
+}

@@ -1,4 +1,4 @@
-import type { PluginModule, PluginContext, RowsChangedCallback, SidebarEntryArgs, PluginFunction, PluginMetadata, SignalSourceManager, SignalSource, Row, RowParameters, RowInsert, ReadOnlyRenderProfiler, FileOpenHandler, FileSaveHandler, Command, WritableFile } from '@voltex-viewer/plugin-api';
+import type { PluginModule, PluginContext, RowsChangedCallback, SidebarEntryArgs, PluginFunction, PluginMetadata, SignalSourceManager, SignalSource, SignalsAvailableChangedCallback, SignalsAvailableChangedEvent, Row, RowParameters, RowInsert, ReadOnlyRenderProfiler, FileOpenHandler, FileSaveHandler, Command, WritableFile } from '@voltex-viewer/plugin-api';
 import type { SignalSourceManagerImpl } from './signalSourceManagerImpl';
 import { RenderObjectImpl } from './renderObject';
 import type { WebGlContext, WaveformState } from "@voltex-viewer/plugin-api";
@@ -36,6 +36,7 @@ interface PluginSignalSourceManager extends SignalSourceManager {
 
 interface PluginData {
     rowsChangedCallbacks: RowsChangedCallback[];
+    signalsChangedCallbacks: SignalsAvailableChangedCallback[];
     configChangedCallbacks: ((pluginName: string, newConfig: unknown) => void)[];
     dependenciesChangedCallbacks: (() => void)[];
     disabledCallbacks: (() => void)[];
@@ -55,7 +56,6 @@ export class PluginManager {
     private plugins: ActivePlugin[] = [];
     private availablePlugins: PackagedPluginModule[] = [];
     private pluginData: Map<ActivePlugin, PluginData> = new Map();
-    private pluginRegisteredCallbacks: (() => void)[] = [];
 
     constructor(
         private state: WaveformState,
@@ -76,6 +76,12 @@ export class PluginManager {
             this.onRowsChanged(event);
         });
 
+        signalSources.changed((event) => {
+            for (const plugin of this.plugins) {
+                this.notifySignalsChanged(plugin, event);
+            }
+        });
+
         configManager.onConfigChanged((pluginName, newConfig, _oldConfig) => {
             this.notifyConfigChanged(pluginName, newConfig);
         });
@@ -83,10 +89,6 @@ export class PluginManager {
 
     registerPluginType(pluginModule: PackagedPluginModule): void {
         this.availablePlugins.push(pluginModule);
-        
-        for (const callback of this.pluginRegisteredCallbacks) {
-            callback();
-        }
     }
 
     unregisterPluginType(pluginName: string): boolean {
@@ -97,15 +99,7 @@ export class PluginManager {
         
         this.availablePlugins.splice(index, 1);
         
-        for (const callback of this.pluginRegisteredCallbacks) {
-            callback();
-        }
-        
         return true;
-    }
-
-    onPluginRegistered(callback: () => void): void {
-        this.pluginRegisteredCallbacks.push(callback);
     }
 
     async enablePlugin(pluginModule: PackagedPluginModule): Promise<ActivePlugin> {
@@ -219,6 +213,7 @@ export class PluginManager {
         this.plugins.push(plugin);
         this.pluginData.set(plugin, {
             rowsChangedCallbacks: [],
+            signalsChangedCallbacks: [],
             configChangedCallbacks: [],
             dependenciesChangedCallbacks: [],
             disabledCallbacks: [],
@@ -346,6 +341,16 @@ export class PluginManager {
         }
     }
 
+    private notifySignalsChanged(plugin: ActivePlugin, event: SignalsAvailableChangedEvent): void {
+        for (const callback of this.pluginData.get(plugin)?.signalsChangedCallbacks ?? []) {
+            try {
+                callback(event);
+            } catch (error) {
+                console.error(`Error in signalsChanged callback of plugin ${plugin.metadata.name}:`, error);
+            }
+        }
+    }
+
     getPlugins(): ActivePlugin[] {
         return [...this.plugins];
     }
@@ -387,7 +392,15 @@ export class PluginManager {
                 return signalSources.available;
             },
             changed: (callback) => {
-                signalSources.changed(callback);
+                pluginData.get(plugin)?.signalsChangedCallbacks.push(callback);
+                const existing = signalSources.available;
+                if (existing.length > 0) {
+                    try {
+                        callback({ added: existing, removed: [] });
+                    } catch (error) {
+                        console.error(`Error in signalsChanged callback of plugin ${plugin.metadata.name}:`, error);
+                    }
+                }
             },
             add: (signals: SignalSource[]) => {
                 const data = pluginData.get(plugin);

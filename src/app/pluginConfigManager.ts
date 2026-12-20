@@ -53,9 +53,13 @@ function computeDelta(config: unknown, defaultConfig: unknown): unknown {
 }
 
 function validateAndMergeWithDefaults<A>(delta: unknown, defaultConfig: unknown, schema: t.Type<A, unknown, unknown>): A {
+    // Make a copy, so that changing the config doesn't also change the defaults
+    defaultConfig = JSON.parse(JSON.stringify(defaultConfig));
     if (!delta) {
-        return JSON.parse(JSON.stringify(defaultConfig)) as A;
+        return defaultConfig as A;
     }
+    // Make a copy, so that changing the config doesn't also change the saved settings
+    delta = JSON.parse(JSON.stringify(delta));
     
     // Deep merge helper
     function deepMerge(target: unknown, source: unknown): unknown {
@@ -161,8 +165,7 @@ export class PluginConfigManager {
     loadConfig<A, O = A, I = unknown>(pluginName: string, schema: t.Type<A, O, I>, defaultConfig: O): A {
         const isFirstLoad = !this.configs.has(pluginName);
         
-        // Get stored delta from localStorage
-        const storedDelta = this.tempStoredConfigs[pluginName];
+        const storedDelta = this.storedConfigs[pluginName];
         
         // Validate and merge delta with defaults (validation happens during merge)
         const validConfig = validateAndMergeWithDefaults(storedDelta, defaultConfig, schema as t.Type<A, unknown, unknown>);
@@ -206,7 +209,14 @@ export class PluginConfigManager {
         }
 
         const oldConfig = { ...(configSchema.config as object) };
-        Object.assign(configSchema.config as object, validationResult.right as object);
+        // Make a copy, so that changing the config later doesn't also change newConfig
+        Object.assign(configSchema.config as object, JSON.parse(JSON.stringify(validationResult.right)));
+        const delta = computeDelta(configSchema.config, configSchema.defaultConfig);
+        if (delta === undefined) {
+            delete this.storedConfigs[pluginName];
+        } else {
+            this.storedConfigs[pluginName] = JSON.parse(JSON.stringify(delta));
+        }
         this.saveToStorage();
         
         this.changeCallbacks.forEach(callback => {
@@ -230,27 +240,20 @@ export class PluginConfigManager {
         try {
             const stored = localStorage.getItem(this.storageKey);
             if (stored) {
-                const parsedConfigs = JSON.parse(stored);
-                // Store raw configs temporarily, they'll be validated when plugins register
-                this.tempStoredConfigs = parsedConfigs;
+                // We can't check these are valid until the plugins have loaded
+                this.storedConfigs = JSON.parse(stored);
             }
         } catch (error) {
             console.warn('Failed to load plugin configs from storage:', error);
         }
     }
 
-    private tempStoredConfigs: Record<string, unknown> = {};
+    /** The settings the user has changed, for all plugins, even ones that aren't loaded */
+    private storedConfigs: Record<string, unknown> = {};
 
     private saveToStorage(): void {
         try {
-            const configsToSave: Record<string, unknown> = {};
-            for (const [name, configSchema] of this.configs.entries()) {
-                const delta = computeDelta(configSchema.config, configSchema.defaultConfig);
-                if (delta !== undefined) {
-                    configsToSave[name] = delta;
-                }
-            }
-            localStorage.setItem(this.storageKey, JSON.stringify(configsToSave));
+            localStorage.setItem(this.storageKey, JSON.stringify(this.storedConfigs));
         } catch (error) {
             console.warn('Failed to save plugin configs to storage:', error);
         }
@@ -272,7 +275,7 @@ export class PluginConfigManager {
             localStorage.setItem(this.storageKey, JSON.stringify(configs));
             
             // Reload all registered configs from the new localStorage data
-            this.tempStoredConfigs = configs;
+            this.storedConfigs = configs;
             
             for (const [pluginName, configSchema] of this.configs.entries()) {
                 const storedDelta = configs[pluginName];

@@ -8,6 +8,8 @@ declare global {
 
   // eslint-disable-next-line @typescript-eslint/naming-convention
   const __GIT_COMMIT_HASH__: string;
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  const __PLUGIN_API_VERSION__: string;
 }
 
 export {};

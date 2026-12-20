@@ -1,6 +1,7 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type PreviewServer, type ViteDevServer } from 'vite';
 import path from 'path';
 import { execSync } from 'child_process';
+import { readFileSync } from 'fs';
 import eslint from 'vite-plugin-eslint2';
 
 function getGitCommitHash(): string {
@@ -23,9 +24,23 @@ function coiServiceWorkerPlugin() {
   };
 }
 
+function localRegistriesPlugin() {
+  const serveRegistries = (server: ViteDevServer | PreviewServer) => {
+    server.middlewares.use('/registries.json', (_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(['https://plugins.voltexviewer.com/']));
+    });
+  };
+  return {
+    name: 'local-registries',
+    configureServer: serveRegistries,
+    configurePreviewServer: serveRegistries,
+  };
+}
+
 // https://vitejs.dev/config
 export default defineConfig({
-  plugins: [eslint({ emitErrorAsWarning: false }), coiServiceWorkerPlugin()],
+  plugins: [eslint({ emitErrorAsWarning: false }), coiServiceWorkerPlugin(), localRegistriesPlugin()],
   root: '.', // Use project root instead of src/app
   base: './', // Use relative paths for GitHub Pages compatibility
   publicDir: 'assets',
@@ -46,6 +61,7 @@ export default defineConfig({
     // Define environment as browser for web builds
     __IS_WEB_BUILD__: true,
     __GIT_COMMIT_HASH__: JSON.stringify(getGitCommitHash()),
+    __PLUGIN_API_VERSION__: JSON.stringify(JSON.parse(readFileSync(path.resolve(__dirname, 'packages/plugin-api/package.json'), 'utf8')).version),
   },
   server: {
     port: 3000,

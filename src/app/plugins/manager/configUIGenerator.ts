@@ -4,7 +4,7 @@
 import * as t from 'io-ts';
 import { PluginConfigSchema } from '../../pluginConfigManager';
 
-export interface ConfigUIOptions {
+interface ConfigUIOptions {
     onUpdate: (newConfig: unknown) => void;
     onReset?: () => void;
 }
