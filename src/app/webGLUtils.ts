@@ -8,7 +8,9 @@ export class WebGLUtilsImpl {
     private textureCache: Map<string, { texture: WebGLTexture; width: number; height: number; usedThisFrame: boolean }> = new Map();
     private cacheKeysUsedThisFrame: Set<string> = new Set();
     private measureTextCache: Map<string, {metrics: TextMetrics, renderWidth: number, renderHeight: number}> = new Map();
-    private cachedBodyFont: { fontSize: string; fontFamily: string } | null = null;
+    private readonly bodyFontSize: string;
+    private readonly bodyFontFamily: string;
+    private readonly defaultFont: string;
 
     constructor(private gl: WebGL2RenderingContext) {
         const lineVertexShader = this.createShader('vertex-shader', `
@@ -100,6 +102,11 @@ export class WebGLUtilsImpl {
             throw new Error('Failed to create text canvas context');
         }
         this.textCtx = textCtx;
+
+        const bodyStyle = window.getComputedStyle(document.body);
+        this.bodyFontSize = bodyStyle.fontSize || '12px';
+        this.bodyFontFamily = bodyStyle.fontFamily || 'sans-serif';
+        this.defaultFont = this.getDefaultFont();
     }
 
     createShader(type: 'fragment-shader' | 'vertex-shader', source: string): WebGLShader {
@@ -140,22 +147,11 @@ export class WebGLUtilsImpl {
     }
 
     getDefaultFont(fontWeight?: string, fontSize?: string): string {
-        if (!this.cachedBodyFont) {
-            const computedStyle = window.getComputedStyle(document.body);
-            this.cachedBodyFont = {
-                fontSize: computedStyle.fontSize || '12px',
-                fontFamily: computedStyle.fontFamily || 'sans-serif'
-            };
-        }
-        
-        const resolvedFontSize = fontSize || this.cachedBodyFont.fontSize;
-        const resolvedFontWeight = fontWeight || '';
-        
-        return `${resolvedFontWeight} ${resolvedFontSize} ${this.cachedBodyFont.fontFamily}`.trim();
+        return `${fontWeight || ''} ${fontSize || this.bodyFontSize} ${this.bodyFontFamily}`.trim();
     }
 
     measureText(text: string, font?: string, padding: number = 0, strokeWidth: number = 0): {metrics: TextMetrics, renderWidth: number, renderHeight: number} {
-        const resolvedFont = font || this.getDefaultFont();
+        const resolvedFont = font || this.defaultFont;
         const cacheKey = `${text}|${resolvedFont}|${padding}|${strokeWidth}`;
         
         // Check cache first
@@ -192,7 +188,7 @@ export class WebGLUtilsImpl {
         strokeWidth?: number,
         padding: number = 0,
     ): { texture: WebGLTexture; width: number; height: number } {
-        const resolvedFont = font || this.getDefaultFont();
+        const resolvedFont = font || this.defaultFont;
         const dpr = window.devicePixelRatio || 1;
         
         // Measure text at base resolution, accounting for stroke width
