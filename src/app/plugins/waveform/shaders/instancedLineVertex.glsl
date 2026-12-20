@@ -10,6 +10,7 @@ uniform vec2 u_bounds;
 uniform float u_width;
 uniform float u_timeOffsetHigh;
 uniform float u_timeOffsetLow;
+uniform float u_one;
 uniform float u_pxPerSecond;
 uniform float u_yScale;
 uniform float u_yOffset;
@@ -25,8 +26,8 @@ void main() {
     }
     // Emulated double precision - compute time differences identically for both points
     // This ensures pointB of instance N produces the same screen X as pointA of instance N+1
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) + (pointBTimeLow - u_timeOffsetLow);
+    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
+    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
     
     float screenXA = diffA * u_pxPerSecond;
     float screenXB = diffB * u_pxPerSecond;

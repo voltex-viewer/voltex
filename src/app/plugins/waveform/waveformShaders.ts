@@ -14,11 +14,23 @@ import { TypedProgram } from './typedProgram';
 type Vec2 = [number, number];
 type Vec4 = [number, number, number, number];
 
-export type InstancedLineUniforms = {
-    u_bounds: Vec2;
-    u_width: number;
+// Time at the left edge of the view
+export type TimeOffsetUniforms = {
     u_timeOffsetHigh: number;
     u_timeOffsetLow: number;
+    // Always 1. Multiplying by it stops Metal on Macs from rearranging the maths in a way that throws away the
+    // rounding error and makes points jump around.
+    u_one: number;
+};
+
+export function timeOffsetUniforms(leftTime: number): TimeOffsetUniforms {
+    const high = Math.fround(leftTime);
+    return { u_timeOffsetHigh: high, u_timeOffsetLow: leftTime - high, u_one: 1 };
+}
+
+export type InstancedLineUniforms = TimeOffsetUniforms & {
+    u_bounds: Vec2;
+    u_width: number;
     u_pxPerSecond: number;
     u_yScale: number;
     u_yOffset: number;
@@ -28,10 +40,8 @@ export type InstancedLineUniforms = {
     u_hasNullValue: boolean;
 };
 
-export type EnumLineUniforms = {
+export type EnumLineUniforms = TimeOffsetUniforms & {
     u_bounds: Vec2;
-    u_timeOffsetHigh: number;
-    u_timeOffsetLow: number;
     u_pxPerSecond: number;
     u_color: Vec4;
     u_nullValue: number;
@@ -39,14 +49,12 @@ export type EnumLineUniforms = {
     u_borderWidth: number;
 };
 
-export type ExpandedEnumUniforms = {
+export type ExpandedEnumUniforms = TimeOffsetUniforms & {
     u_bounds: Vec2;
     u_topY: number;
     u_topHeight: number;
     u_bottomY: number;
     u_bottomHeight: number;
-    u_timeOffsetHigh: number;
-    u_timeOffsetLow: number;
     u_pxPerSecond: number;
     u_color: Vec4;
     u_nullValue: number;
@@ -54,22 +62,18 @@ export type ExpandedEnumUniforms = {
     u_borderWidth: number;
 };
 
-export type BlockUniforms = {
+export type BlockUniforms = TimeOffsetUniforms & {
     u_bounds: Vec2;
     u_width: number;
-    u_timeOffsetHigh: number;
-    u_timeOffsetLow: number;
     u_pxPerSecond: number;
     u_yScale: number;
     u_yOffset: number;
     u_color: Vec4;
 };
 
-export type DotUniforms = {
+export type DotUniforms = TimeOffsetUniforms & {
     u_bounds: Vec2;
     u_width: number;
-    u_timeOffsetHigh: number;
-    u_timeOffsetLow: number;
     u_pxPerSecond: number;
     u_yScale: number;
     u_yOffset: number;

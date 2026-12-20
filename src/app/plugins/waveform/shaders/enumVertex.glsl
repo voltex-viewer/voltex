@@ -8,6 +8,7 @@ attribute float pointBTimeLow;
 uniform vec2 u_bounds;
 uniform float u_timeOffsetHigh;
 uniform float u_timeOffsetLow;
+uniform float u_one;
 uniform float u_pxPerSecond;
 
 varying float v_value;
@@ -23,12 +24,12 @@ void main() {
     float timeLow = mix(pointATimeLow, pointBTimeLow, position.x);
     
     // Emulated double precision: subtract offset from both parts
-    float diff = (timeHigh - u_timeOffsetHigh) + (timeLow - u_timeOffsetLow);
+    float diff = (timeHigh - u_timeOffsetHigh) * u_one + (timeLow - u_timeOffsetLow);
     float screenX = diff * u_pxPerSecond;
     
     // Calculate rect width for border detection
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) + (pointBTimeLow - u_timeOffsetLow);
+    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
+    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
     float rectWidth = (diffB - diffA) * u_pxPerSecond;
     
     // position.y ranges from -0.5 to 0.5, scale to full viewport height

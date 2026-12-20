@@ -1,7 +1,7 @@
 import { hexToRgba, RenderMode, Row, type RenderContext, type RenderBounds, type RenderObject, type Signal, type WaveformState, SignalMetadata, formatValueForDisplay, signalShift } from "@voltex-viewer/plugin-api";
 import type { BufferData } from './waveformRendererPlugin';
 import { WaveformConfig } from './waveformConfig';
-import { WaveformShaders, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
+import { WaveformShaders, timeOffsetUniforms, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
 import { TypedVAO } from './typedProgram';
 import {
     type ExpandedSegment,
@@ -118,8 +118,7 @@ export class WaveformRenderObject {
         const [r, g, b, a] = hexToRgba(color);
 
         const leftTimeDouble = this.effectiveOffset(state) / state.pxPerSecond;
-        const timeOffsetHigh = Math.fround(leftTimeDouble);
-        const timeOffsetLow = leftTimeDouble - timeOffsetHigh;
+        const timeOffset = timeOffsetUniforms(leftTimeDouble);
 
         if (renderMode === RenderMode.Lines || renderMode === RenderMode.Discrete) {
             const prog = this.waveformPrograms.instancedLine;
@@ -137,8 +136,7 @@ export class WaveformRenderObject {
             prog.bind({
                 u_bounds: [bounds.width, bounds.height],
                 u_width: this.config.lineWidth,
-                u_timeOffsetHigh: timeOffsetHigh,
-                u_timeOffsetLow: timeOffsetLow,
+                ...timeOffset,
                 u_pxPerSecond: state.pxPerSecond,
                 u_yScale: this.row.yScale,
                 u_yOffset: this.row.yOffset,
@@ -172,8 +170,7 @@ export class WaveformRenderObject {
                 bevelProg.bind({
                     u_bounds: [bounds.width, bounds.height],
                     u_width: this.config.lineWidth,
-                    u_timeOffsetHigh: timeOffsetHigh,
-                    u_timeOffsetLow: timeOffsetLow,
+                    ...timeOffset,
                     u_pxPerSecond: state.pxPerSecond,
                     u_yScale: this.row.yScale,
                     u_yOffset: this.row.yOffset,
@@ -206,8 +203,7 @@ export class WaveformRenderObject {
                 blockProg.bind({
                     u_bounds: [bounds.width, bounds.height],
                     u_width: this.config.lineWidth,
-                    u_timeOffsetHigh: timeOffsetHigh,
-                    u_timeOffsetLow: timeOffsetLow,
+                    ...timeOffset,
                     u_pxPerSecond: state.pxPerSecond,
                     u_yScale: this.row.yScale,
                     u_yOffset: this.row.yOffset,
@@ -228,8 +224,7 @@ export class WaveformRenderObject {
             prog.bind({
                 u_bounds: [bounds.width, bounds.height],
                 u_width: this.config.dotSize * context.dpr,
-                u_timeOffsetHigh: timeOffsetHigh,
-                u_timeOffsetLow: timeOffsetLow,
+                ...timeOffset,
                 u_pxPerSecond: state.pxPerSecond,
                 u_yScale: this.row.yScale,
                 u_yOffset: this.row.yOffset,
@@ -254,8 +249,7 @@ export class WaveformRenderObject {
             }
             prog.bind({
                 u_bounds: [bounds.width, bounds.height],
-                u_timeOffsetHigh: timeOffsetHigh,
-                u_timeOffsetLow: timeOffsetLow,
+                ...timeOffset,
                 u_pxPerSecond: state.pxPerSecond,
                 u_color: [r, g, b, a],
                 u_nullValue: this.signal.null ?? 0,
@@ -330,8 +324,7 @@ export class WaveformRenderObject {
         const [r, g, b, a] = hexToRgba(color);
 
         const leftTimeDouble = this.effectiveOffset(state) / state.pxPerSecond;
-        const timeOffsetHigh = Math.fround(leftTimeDouble);
-        const timeOffsetLow = leftTimeDouble - timeOffsetHigh;
+        const timeOffset = timeOffsetUniforms(leftTimeDouble);
 
         const prog = this.waveformPrograms.enumLine;
         if (!this.lineVAO) {
@@ -347,8 +340,7 @@ export class WaveformRenderObject {
         }
         prog.bind({
             u_bounds: [bounds.width, bounds.height],
-            u_timeOffsetHigh: timeOffsetHigh,
-            u_timeOffsetLow: timeOffsetLow,
+            ...timeOffset,
             u_pxPerSecond: state.pxPerSecond,
             u_color: [r, g, b, a],
             u_nullValue: this.signal.null ?? 0,

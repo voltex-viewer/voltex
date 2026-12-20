@@ -1,5 +1,5 @@
 import { hexToRgba, type RenderContext, type RenderBounds, type Signal, type SignalMetadata } from '@voltex-viewer/plugin-api';
-import type { WaveformShaders } from '../waveformShaders';
+import { timeOffsetUniforms, type WaveformShaders } from '../waveformShaders';
 import type { ExpandedSegment } from './layout';
 import {
     type ExpandedEnumResources,
@@ -58,8 +58,7 @@ export class ExpandedEnumGeometryRenderer {
         const [r, g, b, a] = hexToRgba(color);
 
         const leftTimeDouble = state.offset / state.pxPerSecond;
-        const timeOffsetHigh = Math.fround(leftTimeDouble);
-        const timeOffsetLow = leftTimeDouble - timeOffsetHigh;
+        const timeOffset = timeOffsetUniforms(leftTimeDouble);
 
         shaders.expandedEnum.bind({
             u_bounds: [bounds.width, bounds.height],
@@ -67,8 +66,7 @@ export class ExpandedEnumGeometryRenderer {
             u_topHeight: topHeight,
             u_bottomY: bottomY,
             u_bottomHeight: bottomHeight,
-            u_timeOffsetHigh: timeOffsetHigh,
-            u_timeOffsetLow: timeOffsetLow,
+            ...timeOffset,
             u_pxPerSecond: state.pxPerSecond,
             u_color: [r, g, b, a],
             u_nullValue: signal.null ?? 0,
@@ -112,8 +110,7 @@ export class ExpandedEnumGeometryRenderer {
         const [r, g, b, a] = hexToRgba(highlightColor);
 
         const leftTimeDouble = state.offset / state.pxPerSecond;
-        const timeOffsetHigh = Math.fround(leftTimeDouble);
-        const timeOffsetLow = leftTimeDouble - timeOffsetHigh;
+        const timeOffset = timeOffsetUniforms(leftTimeDouble);
 
         shaders.expandedEnum.bind({
             u_bounds: [bounds.width, bounds.height],
@@ -121,8 +118,7 @@ export class ExpandedEnumGeometryRenderer {
             u_topHeight: topHeight,
             u_bottomY: bottomY,
             u_bottomHeight: bottomHeight,
-            u_timeOffsetHigh: timeOffsetHigh,
-            u_timeOffsetLow: timeOffsetLow,
+            ...timeOffset,
             u_pxPerSecond: state.pxPerSecond,
             u_color: [r, g, b, a],
             u_nullValue: signal.null ?? 0,

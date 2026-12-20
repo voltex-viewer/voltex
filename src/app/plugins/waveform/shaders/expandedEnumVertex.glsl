@@ -17,6 +17,7 @@ uniform float u_bottomY;
 uniform float u_bottomHeight;
 uniform float u_timeOffsetHigh;
 uniform float u_timeOffsetLow;
+uniform float u_one;
 uniform float u_pxPerSecond;
 
 flat out float v_value;
@@ -38,8 +39,8 @@ void main() {
     v_value = pointAValue;
     
     // Calculate top edge positions using double precision math
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) + (pointBTimeLow - u_timeOffsetLow);
+    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
+    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
     float topLeftX = diffA * u_pxPerSecond;
     float topRightX = diffB * u_pxPerSecond;
     

@@ -5,6 +5,7 @@ uniform vec2 u_bounds;
 uniform float u_width;
 uniform float u_timeOffsetHigh;
 uniform float u_timeOffsetLow;
+uniform float u_one;
 uniform float u_pxPerSecond;
 uniform float u_yScale;
 uniform float u_yOffset;
@@ -19,7 +20,7 @@ void main() {
         return;
     }
     // Emulated double precision
-    float diff = (timePosHigh - u_timeOffsetHigh) + (timePosLow - u_timeOffsetLow);
+    float diff = (timePosHigh - u_timeOffsetHigh) * u_one + (timePosLow - u_timeOffsetLow);
     
     vec2 screenPos = vec2(
         diff * u_pxPerSecond,
