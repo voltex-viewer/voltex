@@ -60,7 +60,11 @@ export class RenderObjectImpl implements RenderObject, MouseEventHandlers {
             child.disposeAll();
         }
         this.internalChildren = [];
-        this.dispose?.();
+        try {
+            this.dispose?.();
+        } catch (error) {
+            console.error('Error disposing render object:', error);
+        }
     }
     
     get children(): readonly RenderObject[] {

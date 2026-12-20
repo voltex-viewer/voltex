@@ -12,6 +12,7 @@ import { bigPush } from './bigPush';
 import { SidebarEntryImpl } from './verticalSidebar';
 import { SignalMetadataManagerImpl } from './signalMetadataManager';
 import { satisfies } from './pluginDependencies';
+import { PluginRenderObjects } from './pluginRenderObjects';
 
 interface ActivePlugin {
     pluginFunction: PluginFunction;
@@ -43,7 +44,7 @@ interface PluginData {
     afterRenderCallbacks: (() => boolean)[];
     sidebarEntries: SidebarEntryArgs[];
     sidebarEntryInstances: SidebarEntryImpl[];
-    renderObjects: RenderObjectImpl[];
+    renderObjects: PluginRenderObjects;
     signalSources: SignalSource[];
     rowProxyCache: Map<RowImpl, Row>; // Cache proxy rows to maintain identity
     proxyToActualRowMap: Map<Row, RowImpl>; // Map proxy rows back to actual rows
@@ -113,12 +114,13 @@ export class PluginManager {
             exports: undefined,
         };
         
+        const renderObjects = new PluginRenderObjects();
         const context: PluginContext = {
             state: this.state,
             webgl: this.webgl,
             signalMetadata: this.signalMetadata,
             signalSources: this.createPluginSignalSourceManager(plugin),
-            rootRenderObject: this.rootRenderObject,
+            rootRenderObject: renderObjects.view(this.rootRenderObject),
             onRowsChanged: (callback: RowsChangedCallback) => {
                 const data = this.pluginData.get(plugin)!;
                 data.rowsChangedCallbacks.push(callback);
@@ -218,7 +220,7 @@ export class PluginManager {
             afterRenderCallbacks: [],
             sidebarEntries: [],
             sidebarEntryInstances: [],
-            renderObjects: [],
+            renderObjects,
             signalSources: [],
             rowProxyCache: new Map(),
             proxyToActualRowMap: new Map(),
@@ -277,9 +279,7 @@ export class PluginManager {
             this.signalSources.remove(data.signalSources);
         }
         
-        for (const renderObject of data.renderObjects) {
-            (renderObject.parent as RenderObjectImpl)?.removeChild(renderObject);
-        }
+        data.renderObjects.removeAll();
         
         for (const instance of data.sidebarEntryInstances) {
             if (this.onSidebarEntryRemoved) {
@@ -457,7 +457,6 @@ export class PluginManager {
         if (data.rowProxyCache.has(row)) {
             return data.rowProxyCache.get(row)!;
         }
-        // TODO: Push to data.renderObjects when render objects are added to the row
 
         const proxyRow = {
             get height() {
@@ -473,10 +472,10 @@ export class PluginManager {
                 return row.yOffset;
             },
             get mainArea() {
-                return row.mainArea;
+                return data.renderObjects.view(row.mainArea);
             },
             get labelArea() {
-                return row.labelArea;
+                return data.renderObjects.view(row.labelArea);
             },
             setHeight: (height: number) => {
                 row.setHeight(height);

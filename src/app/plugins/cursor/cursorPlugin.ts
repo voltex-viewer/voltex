@@ -124,6 +124,7 @@ export default (context: PluginContext): void => {
     const neighbours = new NeighbourCache();
     const cursorSidebar = new CursorSidebar(context, cursors, removeCursor, config, neighbours);
     context.onDependenciesChanged(() => cursorSidebar.updateContent());
+    context.onDisabled(() => cursors.forEach(cursor => cursor.cleanup()));
     
     context.addSidebarEntry({
         title: 'Cursors',
