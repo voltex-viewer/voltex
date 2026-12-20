@@ -333,9 +333,6 @@ export interface WebGlContext {
 }
 
 export interface WebGLUtils {
-    line: WebGLProgram;
-    grid: WebGLProgram;
-
     createShader(type: 'fragment-shader' | 'vertex-shader', source: string): WebGLShader;
 
     createProgram(vertexShader: WebGLShader, fragmentShader: WebGLShader): WebGLProgram;

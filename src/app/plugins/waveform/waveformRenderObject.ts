@@ -1,8 +1,8 @@
 import { hexToRgba, RenderMode, Row, type RenderContext, type RenderBounds, type RenderObject, type Signal, type WaveformState, SignalMetadata, formatValueForDisplay, signalShift } from "@voltex-viewer/plugin-api";
+import { TypedVAO } from '@voltex-viewer/signal-utils';
 import type { BufferData } from './waveformRendererPlugin';
 import { WaveformConfig } from './waveformConfig';
 import { WaveformShaders, timeOffsetUniforms, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
-import { TypedVAO } from './typedProgram';
 import {
     type ExpandedSegment,
     type ExpandedEnumResources,

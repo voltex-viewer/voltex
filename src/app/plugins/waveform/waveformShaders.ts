@@ -9,7 +9,7 @@ import dotVertexShader from './shaders/dotVertex.glsl?raw';
 import dotFragmentShader from './shaders/dotFragment.glsl?raw';
 import blockVertexShader from './shaders/blockVertex.glsl?raw';
 import { WebGLUtils } from '@voltex-viewer/plugin-api';
-import { TypedProgram } from './typedProgram';
+import { TypedProgram } from '@voltex-viewer/signal-utils';
 
 type Vec2 = [number, number];
 type Vec4 = [number, number, number, number];

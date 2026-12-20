@@ -1,10 +1,10 @@
-type Vec2 = [number, number];
-type Vec3 = [number, number, number];
-type Vec4 = [number, number, number, number];
+export type Vec2 = [number, number];
+export type Vec3 = [number, number, number];
+export type Vec4 = [number, number, number, number];
 
-type UniformValue = number | boolean | Vec2 | Vec3 | Vec4;
+export type UniformValue = number | boolean | Vec2 | Vec3 | Vec4;
 
-type AttributeConfig = {
+export type AttributeConfig = {
     buffer: WebGLBuffer;
     size: 1 | 2 | 3 | 4;
     stride?: number;
@@ -31,14 +31,14 @@ export class TypedVAO<TAttributes extends Record<string, AttributeConfig>> {
 
 export class TypedProgram<
     TUniforms extends Record<string, UniformValue>,
-    TAttributes extends Record<string, AttributeConfig>
+    TAttributes extends Record<string, AttributeConfig>,
 > {
-    private uniformLocations: Map<string, WebGLUniformLocation>;
+    private uniformLocations: Map<string, { location: WebGLUniformLocation; float: boolean }>;
     private attributeLocations: Map<string, number>;
 
     constructor(
         private gl: WebGL2RenderingContext,
-        public readonly program: WebGLProgram
+        public readonly program: WebGLProgram,
     ) {
         this.uniformLocations = new Map();
         const numUniforms = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
@@ -46,7 +46,8 @@ export class TypedProgram<
             const info = gl.getActiveUniform(program, i);
             if (info) {
                 const location = gl.getUniformLocation(program, info.name);
-                if (location) this.uniformLocations.set(info.name, location);
+                // WebGL gives an error if you set an int with uniform1f, or a float with uniform1i
+                if (location) this.uniformLocations.set(info.name, { location, float: info.type === gl.FLOAT });
             }
         }
 
@@ -60,18 +61,19 @@ export class TypedProgram<
         }
     }
 
-    bind(uniforms: Partial<TUniforms>, vao: TypedVAO<TAttributes>): void {
+    bind(uniforms: TUniforms, vao: TypedVAO<TAttributes>): void {
         this.gl.useProgram(this.program);
         this.gl.bindVertexArray(vao.vao);
         const gl = this.gl;
-        for (const [name, location] of this.uniformLocations) {
-            const value = uniforms[name as keyof TUniforms];
+        for (const [name, { location, float }] of this.uniformLocations) {
+            const value = uniforms[name];
             if (value === undefined) {
                 throw new Error(`Uniform ${name} required by shader but not provided.`);
             }
 
             if (typeof value === 'number') {
-                gl.uniform1f(location, value);
+                if (float) gl.uniform1f(location, value);
+                else gl.uniform1i(location, value);
             } else if (typeof value === 'boolean') {
                 gl.uniform1i(location, value ? 1 : 0);
             } else if (Array.isArray(value)) {

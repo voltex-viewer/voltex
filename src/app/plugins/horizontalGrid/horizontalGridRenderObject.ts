@@ -1,7 +1,10 @@
 import { RenderObject, type RenderBounds, type RenderContext } from "@voltex-viewer/plugin-api";
+import { Shape } from "@voltex-viewer/signal-utils";
 import { GridLinePosition } from './horizontalGridPlugin';
 
 export class HorizontalGridRenderObject {
+    private shape: Shape | null = null;
+
     constructor(
         parent: RenderObject,
         private calculateGridPositions: (bounds: { height: number }) => GridLinePosition[],
@@ -10,6 +13,7 @@ export class HorizontalGridRenderObject {
         parent.addChild({
             zIndex: -40,
             render: this.render.bind(this),
+            dispose: () => this.shape?.delete(),
         });
     }
     
@@ -18,7 +22,7 @@ export class HorizontalGridRenderObject {
             return false;
         }
         const { render } = context;
-        const { gl, utils } = render;
+        const { gl } = render;
         
         // Get grid line positions from shared function
         const gridPositions = this.calculateGridPositions(bounds);
@@ -38,28 +42,9 @@ export class HorizontalGridRenderObject {
         }
         
         // Draw all grid lines in a single draw call
-        if (lineVertices.length > 0) {
-            gl.useProgram(utils.grid);
-            
-            const positionBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineVertices), gl.STATIC_DRAW);
-            
-            const positionLocation = gl.getAttribLocation(utils.grid, 'a_position');
-            gl.enableVertexAttribArray(positionLocation);
-            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-            
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_bounds'), bounds.width, bounds.height);
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_offset'), 0, 0);
-            gl.uniform4f(gl.getUniformLocation(utils.grid, 'u_color'), 0.2, 0.2, 0.2, 0.8);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_dashed'), 1);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_horizontal'), 1);
-            gl.uniform1f(gl.getUniformLocation(utils.grid, 'u_dashSize'), 4.0);
-            
-            gl.drawArrays(gl.LINES, 0, lineVertices.length / 2);
-            
-            gl.deleteBuffer(positionBuffer);
-        }
+        const shape = this.shape ??= new Shape(gl);
+        shape.upload({ layout: 'lines', points: lineVertices });
+        shape.draw(bounds, { color: [0.2, 0.2, 0.2, 0.8], dash: { size: 4, direction: 'horizontal' } });
 
         return false;
     }

@@ -1,7 +1,7 @@
 import { RowImpl } from './rowImpl';
 import type { RenderObject, WaveformState, RenderBounds, RenderContext, RowInsert, RowParameters, MouseEvent, WheelEvent, MouseCaptureConfig } from "@voltex-viewer/plugin-api";
 import { getAbsoluteBounds, px, signalShift, tileDuration } from "@voltex-viewer/plugin-api";
-import { coverView, hasDataUntil, lodLevel } from '@voltex-viewer/signal-utils';
+import { coverView, geometry, hasDataUntil, lodLevel, Shape } from '@voltex-viewer/signal-utils';
 import { RowChangedCallback } from './rowManager';
 import { CommandManager } from './commandManager';
 import { AutoFitButton } from './autoFitButton';
@@ -65,6 +65,7 @@ export class RowContainerRenderObject {
     // Auto fit state
     private isRealTimeTracking: boolean = false;
     private autoFitButton: AutoFitButton;
+    private shape: Shape | null = null;
 
     private followTarget: number | null = null;
     // Whether displayEndTime should jump to the newest data
@@ -1256,36 +1257,17 @@ export class RowContainerRenderObject {
             y1 = Math.max(startY, currentY);
         }
 
-        const { gl, utils } = context.render;
+        const { gl } = context.render;
+
+        const shape = this.shape ??= new Shape(gl);
 
         // Filled rectangle
-        const fillVertices = new Float32Array([x0, y0, x1, y0, x0, y1, x1, y1]);
-        const buffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, fillVertices, gl.STATIC_DRAW);
-
-        gl.useProgram(utils.line);
-        const posLoc = gl.getAttribLocation(utils.line, 'a_position');
-        gl.enableVertexAttribArray(posLoc);
-        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform2f(gl.getUniformLocation(utils.line, 'u_bounds'), bounds.width, bounds.height);
-        gl.uniform2f(gl.getUniformLocation(utils.line, 'u_offset'), 0, 0);
-        gl.uniform1i(gl.getUniformLocation(utils.line, 'u_dashed'), 0);
-        gl.uniform4f(gl.getUniformLocation(utils.line, 'u_color'), 0.3, 0.5, 0.8, 0.3);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        shape.upload(geometry.rect(x0, y0, x1 - x0, y1 - y0));
+        shape.draw(bounds, { color: [0.3, 0.5, 0.8, 0.3] });
 
         // Border
-        const borderVertices = new Float32Array([
-            x0, y0, x1, y0,
-            x1, y0, x1, y1,
-            x1, y1, x0, y1,
-            x0, y1, x0, y0,
-        ]);
-        gl.bufferData(gl.ARRAY_BUFFER, borderVertices, gl.STATIC_DRAW);
-        gl.uniform4f(gl.getUniformLocation(utils.line, 'u_color'), 0.4, 0.6, 0.9, 0.8);
-        gl.drawArrays(gl.LINES, 0, 8);
-
-        gl.deleteBuffer(buffer);
+        shape.upload(geometry.rectOutline(x0, y0, x1 - x0, y1 - y0));
+        shape.draw(bounds, { color: [0.4, 0.6, 0.9, 0.8] });
     }
 
     private renderScrollbar(context: RenderContext, bounds: RenderBounds): void {
@@ -1297,7 +1279,7 @@ export class RowContainerRenderObject {
             return;
         }
 
-        const { gl, utils } = context.render;
+        const { gl } = context.render;
 
         // Calculate scrollbar dimensions against the scrollable range (which
         // includes the overscroll room past the last row).
@@ -1306,47 +1288,15 @@ export class RowContainerRenderObject {
         const scrollbarY = (this.verticalScrollOffset / scrollContentHeight) * viewportHeight;
         const scrollbarX = bounds.width - this.scrollbarWidth;
         
+        const shape = this.shape ??= new Shape(gl);
+
         // Draw scrollbar track
-        const trackVertices = new Float32Array([
-            scrollbarX, 0,
-            scrollbarX + this.scrollbarWidth, 0,
-            scrollbarX, viewportHeight,
-            scrollbarX + this.scrollbarWidth, viewportHeight
-        ]);
-        
-        const trackBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, trackBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, trackVertices, gl.STATIC_DRAW);
-        
-        gl.useProgram(utils.line);
-        
-        const positionLocation = gl.getAttribLocation(utils.line, 'a_position');
-        gl.enableVertexAttribArray(positionLocation);
-        gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-        
-        const resolutionLocation = gl.getUniformLocation(utils.line, 'u_bounds');
-        gl.uniform2f(resolutionLocation, bounds.width, bounds.height);
-        
-        const colorLocation = gl.getUniformLocation(utils.line, 'u_color');
-        gl.uniform4f(colorLocation, 0.125, 0.141, 0.188, 0.5); // Semi-transparent dark background
-        
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        shape.upload(geometry.rect(scrollbarX, 0, this.scrollbarWidth, viewportHeight));
+        shape.draw(bounds, { color: [0.125, 0.141, 0.188, 0.5] }); // Semi-transparent dark background
         
         // Draw scrollbar thumb
-        const thumbVertices = new Float32Array([
-            scrollbarX, scrollbarY,
-            scrollbarX + this.scrollbarWidth, scrollbarY,
-            scrollbarX, scrollbarY + scrollbarHeight,
-            scrollbarX + this.scrollbarWidth, scrollbarY + scrollbarHeight
-        ]);
-        
-        gl.bufferData(gl.ARRAY_BUFFER, thumbVertices, gl.STATIC_DRAW);
-        gl.uniform4f(colorLocation, 0.35, 0.37, 0.42, 0.8); // Lighter thumb color
-        
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        
-        gl.deleteBuffer(trackBuffer);
-        gl.disableVertexAttribArray(positionLocation);
+        shape.upload(geometry.rect(scrollbarX, scrollbarY, this.scrollbarWidth, scrollbarHeight));
+        shape.draw(bounds, { color: [0.35, 0.37, 0.42, 0.8] }); // Lighter thumb color
     }
 
     updateView(bounds: RenderBounds): boolean {

@@ -1,7 +1,10 @@
 import { RenderObject, Signal, type RenderBounds, type RenderContext } from "@voltex-viewer/plugin-api";
+import { Shape } from "@voltex-viewer/signal-utils";
 import { GridLinePosition } from './horizontalGridPlugin';
 
 export class HorizontalGridLabelRenderObject {
+    private shape: Shape | null = null;
+
     constructor(
         parent: RenderObject,
         private signals: Signal[],
@@ -11,6 +14,7 @@ export class HorizontalGridLabelRenderObject {
         parent.addChild({
             zIndex: 100,
             render: this.render.bind(this),
+            dispose: () => this.shape?.delete(),
         });
     }
     
@@ -137,28 +141,10 @@ export class HorizontalGridLabelRenderObject {
         }
         
         // Draw all background rectangles
-        if (backgroundVertices.length > 0) {
-            gl.useProgram(utils.grid);
-            
-            const positionBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(backgroundVertices), gl.STATIC_DRAW);
-            
-            const positionLocation = gl.getAttribLocation(utils.grid, 'a_position');
-            gl.enableVertexAttribArray(positionLocation);
-            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-            
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_bounds'), bounds.width, bounds.height);
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_offset'), 0, 0);
-            // Semi-transparent black background
-            gl.uniform4f(gl.getUniformLocation(utils.grid, 'u_color'), 0.0, 0.0, 0.0, 0.7);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_dashed'), 0);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_horizontal'), 0);
-            
-            gl.drawArrays(gl.TRIANGLES, 0, backgroundVertices.length / 2);
-            
-            gl.deleteBuffer(positionBuffer);
-        }
+        const shape = this.shape ??= new Shape(gl);
+        shape.upload({ layout: 'triangles', points: backgroundVertices });
+        // Semi-transparent black background
+        shape.draw(bounds, { color: [0, 0, 0, 0.7] });
         
         // Draw all text labels on top of backgrounds
         for (const { label, x, y } of labelData) {

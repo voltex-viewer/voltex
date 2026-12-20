@@ -1,4 +1,4 @@
-import type { TypedProgram, TypedVAO } from '../typedProgram';
+import type { TypedProgram, TypedVAO } from '@voltex-viewer/signal-utils';
 import type { ExpandedEnumAttributes, ExpandedEnumUniforms } from '../waveformShaders';
 import { topHeightRatio, trapezoidHeightRatio } from './animation';
 

@@ -51,7 +51,16 @@ export class RenderObjectImpl implements RenderObject, MouseEventHandlers {
         const index = this.internalChildren.indexOf(child as RenderObjectImpl);
         if (index !== -1) {
             this.internalChildren.splice(index, 1);
+            (child as RenderObjectImpl).disposeAll();
         }
+    }
+
+    private disposeAll(): void {
+        for (const child of this.internalChildren) {
+            child.disposeAll();
+        }
+        this.internalChildren = [];
+        this.dispose?.();
     }
     
     get children(): readonly RenderObject[] {

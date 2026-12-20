@@ -1,8 +1,20 @@
+import { TypedProgram, type TypedVAO, type Vec2 } from '@voltex-viewer/signal-utils';
+
+type TextUniforms = {
+    u_bounds: Vec2;
+    u_translation: Vec2;
+    u_scale: Vec2;
+    u_texture: number;
+};
+
+type TextAttributes = {
+    a_position: { buffer: WebGLBuffer; size: 2; stride: number; offset: number };
+    a_texCoord: { buffer: WebGLBuffer; size: 2; stride: number; offset: number };
+};
+
 export class WebGLUtilsImpl {
-    line: WebGLProgram;
-    grid: WebGLProgram;
-    private text: WebGLProgram;
-    private textBuffer: WebGLBuffer;
+    private text: TypedProgram<TextUniforms, TextAttributes>;
+    private textVAO: TypedVAO<TextAttributes>;
     private textCanvas: HTMLCanvasElement;
     private textCtx: CanvasRenderingContext2D;
     private textureCache: Map<string, { texture: WebGLTexture; width: number; height: number; usedThisFrame: boolean }> = new Map();
@@ -13,45 +25,6 @@ export class WebGLUtilsImpl {
     private readonly defaultFont: string;
 
     constructor(private gl: WebGL2RenderingContext) {
-        const lineVertexShader = this.createShader('vertex-shader', `
-            attribute vec2 a_position;
-            uniform vec2 u_bounds;
-            uniform vec2 u_offset;
-            varying vec2 v_position;
-            
-            void main() {
-                vec2 offsetPosition = a_position + u_offset;
-                vec2 zeroToOne = offsetPosition / u_bounds;
-                vec2 zeroToTwo = zeroToOne * 2.0;
-                vec2 clipSpace = zeroToTwo - 1.0;
-                gl_Position = vec4(clipSpace * vec2(1, -1), 0, 1);
-                v_position = offsetPosition;
-            }
-        `);
-
-        const lineFragmentShader = this.createShader('fragment-shader', `
-            precision mediump float;
-            uniform vec4 u_color;
-            uniform bool u_dashed;
-            uniform bool u_horizontal;
-            uniform float u_dashSize;
-            varying vec2 v_position;
-            
-            void main() {
-                if (u_dashed) {
-                    float dashCoord = u_horizontal ? v_position.x : v_position.y;
-                    float dashPos = mod(floor(dashCoord / u_dashSize), 2.0);
-                    if (dashPos > 0.5) {
-                        discard;
-                    }
-                }
-                gl_FragColor = u_color;
-            }
-        `);
-
-        this.line = this.createProgram(lineVertexShader, lineFragmentShader);
-        this.grid = this.createProgram(lineVertexShader, lineFragmentShader);
-
         const textVertexShader = this.createShader('vertex-shader', `
             attribute vec2 a_position;
             attribute vec2 a_texCoord;
@@ -77,16 +50,16 @@ export class WebGLUtilsImpl {
             }
         `);
 
-        this.text = this.createProgram(textVertexShader, textFragmentShader);
+        this.text = new TypedProgram(gl, this.createProgram(textVertexShader, textFragmentShader));
         
         const textBuffer = this.gl.createBuffer();
-        if (!textBuffer) {
-            throw new Error('Failed to create text buffer');
-        }
-        this.textBuffer = textBuffer;
+        this.textVAO = this.text.createVAO({
+            a_position: { buffer: textBuffer, size: 2, stride: 4 * 4, offset: 0 },
+            a_texCoord: { buffer: textBuffer, size: 2, stride: 4 * 4, offset: 2 * 4 },
+        });
         
         // Create reusable quad buffer with normalized coordinates
-        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.textBuffer);
+        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, textBuffer);
         const quadVertices = new Float32Array([
             0, 0, 0, 0,  // bottom-left
             1, 0, 1, 0,  // bottom-right
@@ -299,48 +272,17 @@ export class WebGLUtilsImpl {
             this.cacheKeysUsedThisFrame.add(cacheKey);
         }
 
-        this.gl.bindTexture(this.gl.TEXTURE_2D, textureInfo.texture);
-
-        const width = textureInfo.width;
-        const height = textureInfo.height;
-
-        const adjustedX = Math.floor(x - padding);
-        const adjustedY = Math.floor(y - padding);
-
-        this.gl.useProgram(this.text);
-        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.textBuffer);
-
-        const positionLocation = this.gl.getAttribLocation(this.text, 'a_position');
-        const texCoordLocation = this.gl.getAttribLocation(this.text, 'a_texCoord');
-
-        this.gl.enableVertexAttribArray(positionLocation);
-        this.gl.vertexAttribPointer(positionLocation, 2, this.gl.FLOAT, false, 4 * 4, 0);
-
-        this.gl.enableVertexAttribArray(texCoordLocation);
-        this.gl.vertexAttribPointer(texCoordLocation, 2, this.gl.FLOAT, false, 4 * 4, 2 * 4);
-
-        const boundsLocation = this.gl.getUniformLocation(this.text, 'u_bounds');
-        this.gl.uniform2f(boundsLocation, bounds.width, bounds.height);
-
-        const translationLocation = this.gl.getUniformLocation(this.text, 'u_translation');
-        this.gl.uniform2f(translationLocation, adjustedX, adjustedY);
-
-        const scaleLocation = this.gl.getUniformLocation(this.text, 'u_scale');
-        this.gl.uniform2f(scaleLocation, width, height);
-
-        const textureLocation = this.gl.getUniformLocation(this.text, 'u_texture');
-        this.gl.uniform1i(textureLocation, 0);
-
+        this.text.bind({
+            u_bounds: [bounds.width, bounds.height],
+            u_translation: [Math.floor(x - padding), Math.floor(y - padding)],
+            u_scale: [textureInfo.width, textureInfo.height],
+            u_texture: 0,
+        }, this.textVAO);
         this.gl.activeTexture(this.gl.TEXTURE0);
         this.gl.bindTexture(this.gl.TEXTURE_2D, textureInfo.texture);
-
         this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4);
-
-        this.gl.disableVertexAttribArray(positionLocation);
-        this.gl.disableVertexAttribArray(texCoordLocation);
-        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
         this.gl.bindTexture(this.gl.TEXTURE_2D, null);
-        this.gl.useProgram(null);
+        this.text.unbind();
     }
 
     startFrame(): void {

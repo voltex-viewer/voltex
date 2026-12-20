@@ -277,11 +277,7 @@ export class PluginManager {
             this.signalSources.remove(data.signalSources);
         }
         
-        // Remove render objects from all rows before disposing
         for (const renderObject of data.renderObjects) {
-            if (renderObject.dispose) {
-                renderObject.dispose();
-            }
             (renderObject.parent as RenderObjectImpl)?.removeChild(renderObject);
         }
         

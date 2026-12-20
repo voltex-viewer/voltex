@@ -4,10 +4,9 @@ import {
     type RenderBounds,
     type RenderObject,
     type Row,
-    type WebGLUtils,
     signalShift
 } from '@voltex-viewer/plugin-api';
-import type { NeighbourCache } from '@voltex-viewer/signal-utils';
+import { geometry, Shape, type NeighbourCache } from '@voltex-viewer/signal-utils';
 
 const alpha = 0.8;
 
@@ -16,7 +15,8 @@ export class CursorRenderObject {
     deltaMode = false;
     private position: number | null = null;
     private renderObjects: RenderObject[] = [];
-    private rectBuffer: { buffer: WebGLBuffer, vertexCount: number } | null = null;
+    private line: Shape | null = null;
+    private rect: Shape | null = null;
     private markerRect: { y: number; width: number; height: number } | null = null;
     private markerHovered = false;
 
@@ -79,10 +79,9 @@ export class CursorRenderObject {
             }
         }
         this.renderObjects = [];
-        
-        if (this.rectBuffer) {
-            this.context.webgl.gl.deleteBuffer(this.rectBuffer.buffer);
-        }
+
+        this.line?.delete();
+        this.rect?.delete();
     }
 
     addRowRenderObjects(rows: Row[]): void {
@@ -143,40 +142,12 @@ export class CursorRenderObject {
         if (this.position === null) return false;
         
         const { render } = renderContext;
-        const { gl, utils } = render;
+        const { gl } = render;
         const x = Math.round(this.timeToScreenX(this.position));
         
         if (x < 0 || x > bounds.width) return false;
 
-        gl.useProgram(utils.grid);
-        const buffer = gl.createBuffer();
-        if (!buffer) return false;
-
-        const lineVertices = new Float32Array([
-            x, 0,
-            x, bounds.height
-        ]);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, lineVertices, gl.STATIC_DRAW);
-        
-        const positionLocation = gl.getAttribLocation(utils.grid, 'a_position');
-        gl.enableVertexAttribArray(positionLocation);
-        gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-        
-        gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_bounds'), bounds.width, bounds.height);
-        gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_offset'), 0, 0);
-        
-        const rgb = this.hexToRgb(this.color);
-        gl.uniform4f(gl.getUniformLocation(utils.grid, 'u_color'), rgb[0], rgb[1], rgb[2], alpha);
-        gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_dashed'), 0);
-        gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_horizontal'), 0);
-        
-        gl.drawArrays(gl.LINES, 0, 2);
-        
-        gl.disableVertexAttribArray(positionLocation);
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        gl.deleteBuffer(buffer);
+        this.drawLine(gl, x, 0, bounds);
 
         return false;
     }
@@ -202,35 +173,7 @@ export class CursorRenderObject {
         this.markerRect = { y: blobY, width: blobWidth, height: blobHeight };
 
         // Draw line from bottom of blob to bottom of bounds
-        gl.useProgram(utils.grid);
-        const buffer = gl.createBuffer();
-        if (buffer) {
-            const lineVertices = new Float32Array([
-                x, lineStartY,
-                x, bounds.height
-            ]);
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, lineVertices, gl.STATIC_DRAW);
-            
-            const positionLocation = gl.getAttribLocation(utils.grid, 'a_position');
-            gl.enableVertexAttribArray(positionLocation);
-            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-            
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_bounds'), bounds.width, bounds.height);
-            gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_offset'), 0, 0);
-            
-            const rgb = this.hexToRgb(this.color);
-            gl.uniform4f(gl.getUniformLocation(utils.grid, 'u_color'), rgb[0], rgb[1], rgb[2], alpha);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_dashed'), 0);
-            gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_horizontal'), 0);
-            
-            gl.drawArrays(gl.LINES, 0, 2);
-            
-            gl.disableVertexAttribArray(positionLocation);
-            gl.bindBuffer(gl.ARRAY_BUFFER, null);
-            gl.deleteBuffer(buffer);
-        }
+        this.drawLine(gl, x, lineStartY, bounds);
 
         // Draw background blob with rounded corners, lightened while hovered
         let rgb = this.hexToRgb(this.color);
@@ -241,7 +184,7 @@ export class CursorRenderObject {
                 rgb[2] + (1 - rgb[2]) * 0.4,
             ];
         }
-        this.drawRoundedRect(gl, utils, blobX, blobY, blobWidth, blobHeight, 6, [...rgb, alpha], bounds);
+        this.drawRoundedRect(gl, blobX, blobY, blobWidth, blobHeight, 6, [...rgb, alpha], bounds);
         
         // Draw text with contrasting color
         const contrastColor = this.getContrastColor(this.color);
@@ -252,9 +195,14 @@ export class CursorRenderObject {
         return false;
     }
 
+    private drawLine(gl: WebGL2RenderingContext, x: number, top: number, bounds: RenderBounds): void {
+        const line = this.line ??= new Shape(gl);
+        line.upload({ layout: 'lines', points: [x, top, x, bounds.height] });
+        line.draw(bounds, { color: [...this.hexToRgb(this.color), alpha] });
+    }
+
     private drawRoundedRect(
         gl: WebGL2RenderingContext,
-        utils: WebGLUtils,
         x: number,
         y: number,
         width: number,
@@ -263,67 +211,12 @@ export class CursorRenderObject {
         rgb: [number, number, number, number],
         bounds: RenderBounds
     ): void {
-        if (this.rectBuffer === null) {
-            const segments = 8;
-            const vertices: number[] = [];
-            
-            // Clamp radius to not exceed half of width or height
-            radius = Math.min(radius, width / 2, height / 2);
-            
-            // Center point for triangle fan (relative to 0,0)
-            const cx = width / 2;
-            const cy = height / 2;
-            
-            // Add center point as first vertex for triangle fan
-            vertices.push(cx, cy);
-            
-            // Helper to add a corner arc (relative to 0,0)
-            const addCorner = (cornerX: number, cornerY: number, startAngle: number) => {
-                for (let i = 0; i <= segments; i++) {
-                    const angle = startAngle + (i / segments) * (Math.PI / 2);
-                    const px = cornerX + Math.cos(angle) * radius;
-                    const py = cornerY + Math.sin(angle) * radius;
-                    vertices.push(px, py);
-                }
-            };
-            
-            // Top-left corner (starting from left edge going to top edge)
-            addCorner(radius, radius, Math.PI);
-            // Top-right corner (starting from top edge going to right edge)
-            addCorner(width - radius, radius, -Math.PI / 2);
-            // Bottom-right corner (starting from right edge going to bottom edge)
-            addCorner(width - radius, height - radius, 0);
-            // Bottom-left corner (starting from bottom edge going to left edge)
-            addCorner(radius, height - radius, Math.PI / 2);
-            
-            // Close the shape by adding the first corner point again
-            vertices.push(0, radius);
-            
-            const rectBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, rectBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
-            this.rectBuffer = {
-                buffer: rectBuffer,
-                vertexCount: vertices.length / 2
-            }
+        if (this.rect === null) {
+            this.rect = new Shape(gl);
+            this.rect.upload(geometry.roundedRect(0, 0, width, height, { radius }));
         }
 
-        gl.useProgram(utils.grid);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.rectBuffer.buffer);
-        const rectPositionLocation = gl.getAttribLocation(utils.grid, 'a_position');
-        gl.enableVertexAttribArray(rectPositionLocation);
-        gl.vertexAttribPointer(rectPositionLocation, 2, gl.FLOAT, false, 0, 0);
-        
-        gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_bounds'), bounds.width, bounds.height);
-        gl.uniform2f(gl.getUniformLocation(utils.grid, 'u_offset'), x, y);
-        gl.uniform4f(gl.getUniformLocation(utils.grid, 'u_color'), rgb[0], rgb[1], rgb[2], rgb[3]);
-        gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_dashed'), 0);
-        gl.uniform1i(gl.getUniformLocation(utils.grid, 'u_horizontal'), 0);
-
-        gl.drawArrays(gl.TRIANGLE_FAN, 0, this.rectBuffer.vertexCount);
-
-        gl.disableVertexAttribArray(rectPositionLocation);
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        this.rect.draw(bounds, { color: rgb, offset: [x, y] });
     }
 
     private hexToRgb(hex: string): [number, number, number] {

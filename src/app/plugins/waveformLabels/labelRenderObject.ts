@@ -1,15 +1,18 @@
 import { nameSeparator } from '../../displayNames';
 import { hexToRgba, RenderObject, type RenderBounds, type Row, type Signal, type SignalMetadataManager, type RenderContext } from '@voltex-viewer/plugin-api';
+import { geometry, Shape } from '@voltex-viewer/signal-utils';
 
 export class LabelRenderObject {
     private channels: Signal[];
     private signalMetadata: SignalMetadataManager;
     private row: Row;
+    private shape: Shape | null = null;
 
     constructor(parent: RenderObject, channels: Signal[] | undefined, signalMetadata: SignalMetadataManager, row: Row, zIndex: number = 0) {
         parent.addChild({
             zIndex,
             render: this.render.bind(this),
+            dispose: () => this.shape?.delete(),
         });
         this.channels = channels || [];
         this.signalMetadata = signalMetadata;
@@ -23,35 +26,13 @@ export class LabelRenderObject {
         const labelWidth = bounds.width;
         
         // Draw background
-        const vertices = new Float32Array([
-            0, 0,
-            labelWidth, 0,
-            0, bounds.height,
-            labelWidth, bounds.height
-        ]);
-        
-        const vertexBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-        
-        gl.useProgram(utils.line);
-        
-        const positionLocation = gl.getAttribLocation(utils.line, 'a_position');
-        gl.enableVertexAttribArray(positionLocation);
-        gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-        
-        const resolutionLocation = gl.getUniformLocation(utils.line, 'u_bounds');
-        gl.uniform2f(resolutionLocation, labelWidth, bounds.height);
-        
-        // Set background color
-        const colorLocation = gl.getUniformLocation(utils.line, 'u_color');
-        if (this.row.selected) {
-            gl.uniform4f(colorLocation, 0.145, 0.388, 0.918, 1.0); // #2563eb
-        } else {
-            gl.uniform4f(colorLocation, 0.125, 0.141, 0.188, 1.0); // #202430
-        }
-        
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const shape = this.shape ??= new Shape(gl);
+        shape.upload(geometry.rect(0, 0, labelWidth, bounds.height));
+        shape.draw(bounds, {
+            color: this.row.selected
+                ? [0.145, 0.388, 0.918, 1.0] // #2563eb
+                : [0.125, 0.141, 0.188, 1.0], // #202430
+        });
         
         // Add channel color borders if we have individual channels
         if (this.channels.length > 0) {
@@ -66,17 +47,8 @@ export class LabelRenderObject {
             this.channels.forEach((channel, index) => {
                 const channelColor = this.signalMetadata.get(channel).color;
                 const y = index * borderHeight;
-                const borderVertices = new Float32Array([
-                    0, y,
-                    borderWidth, y,
-                    0, y + borderHeight,
-                    borderWidth, y + borderHeight
-                ]);
-                
-                gl.bufferData(gl.ARRAY_BUFFER, borderVertices, gl.STATIC_DRAW);
-                const rgba = hexToRgba(channelColor);
-                gl.uniform4f(colorLocation, rgba[0], rgba[1], rgba[2], rgba[3]);
-                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                shape.upload(geometry.rect(0, y, borderWidth, borderHeight));
+                shape.draw(bounds, { color: hexToRgba(channelColor) });
             });
 
             const qualifierFont = utils.getDefaultFont(undefined, '9px');
@@ -108,9 +80,6 @@ export class LabelRenderObject {
                 }
             });
         }
-        
-        gl.deleteBuffer(vertexBuffer);
-        gl.disableVertexAttribArray(positionLocation);
         
         return false;
     }
