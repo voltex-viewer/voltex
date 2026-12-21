@@ -1059,11 +1059,13 @@ export class RowContainerRenderObject {
         
         // Remove specified rows
         for (const row of rowsToRemove) {
+            const index = this.rows.indexOf(row);
+            if (index === -1) continue;
             if (this.lastSelectedRow === row) {
                 this.lastSelectedRow = null;
             }
             this.selectedRows.delete(row);
-            this.rows.splice(this.rows.indexOf(row), 1);
+            this.rows.splice(index, 1);
             removedRows.push(row);
             const parent = row.rowRenderObject.parent;
             if (parent) {

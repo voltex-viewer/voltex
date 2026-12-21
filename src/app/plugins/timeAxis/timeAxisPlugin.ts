@@ -22,6 +22,7 @@ export default (context: PluginContext): TimeAxisApi => {
 
     const timeAxisRow = context.spliceRows([], [{ index: 0, row: { height: TimeAxisRenderObject.getAxisHeight() } }])[0];
     new TimeAxisRenderObject(timeAxisRow.mainArea, config);
+    context.onDisabled(() => context.spliceRows([timeAxisRow], []));
 
     // Add grid render object to new rows
     context.onRowsChanged((event) => {
