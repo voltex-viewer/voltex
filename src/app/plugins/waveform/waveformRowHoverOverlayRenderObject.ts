@@ -205,8 +205,7 @@ export class WaveformRowHoverOverlayRenderObject {
             signalData.push({
                 time: sample.point.time,
                 value: sample.point.value,
-                // Marked as an estimate until the exact samples load
-                display: sample.exact ? display : `≈ ${display}`,
+                display,
                 signal: signal,
                 color: signalMetadata.color,
                 units: signal.unit || '',
