@@ -1,7 +1,7 @@
 {
   "name": "@voltex-viewer/signal-utils",
-  "version": "0.9.1",
-  "description": "Helpers for building and querying Voltex signals",
+  "version": "0.10.0",
+  "description": "Helpers for building, querying and drawing Voltex signals",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -34,7 +34,7 @@
     "url": "git+https://github.com/voltex-viewer/voltex.git"
   },
   "peerDependencies": {
-    "@voltex-viewer/plugin-api": "^0.9.1"
+    "@voltex-viewer/plugin-api": "^0.10.0"
   },
   "devDependencies": {
     "typescript": "~5.9.2"
