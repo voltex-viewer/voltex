@@ -1383,7 +1383,7 @@ export class RowContainerRenderObject {
                 for (const cover of coverView(signal, start - shift, end - shift, level)) {
                     if ('raw' in cover) continue;
                     const cached = signal.peek(level, cover.index);
-                    if (cached && hasDataUntil(cached, (cover.index + 1) * duration, signal)) continue;
+                    if (cached && hasDataUntil(cached, Math.min((cover.index + 1) * duration, end - shift), signal)) continue;
                     loaded = false;
                     const result = signal.tile(level, cover.index);
                     // The signal logs failures, and it's asked again next frame
