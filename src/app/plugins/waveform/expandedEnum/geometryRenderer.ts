@@ -1,5 +1,5 @@
 import { hexToRgba, type RenderContext, type RenderBounds, type Signal, type SignalMetadata } from '@voltex-viewer/plugin-api';
-import { timeOffsetUniforms, type WaveformShaders } from '../waveformShaders';
+import type { WaveformShaders } from '../waveformShaders';
 import type { ExpandedSegment } from './layout';
 import {
     type ExpandedEnumResources,
@@ -40,14 +40,10 @@ export class ExpandedEnumGeometryRenderer {
         ensureInstanceBufferCapacity(this.instanceBuffers, segments.length);
 
         if (!this.vao) {
-            this.vao = resources.createVAO(
-                shaders.expandedEnum,
-                this.instanceBuffers.dataBuffer,
-                this.instanceBuffers.timeBuffer
-            );
+            this.vao = resources.createVAO(shaders.expandedEnum, this.instanceBuffers.buffer);
         }
 
-        this.uploadInstanceData(segments, signal, state.pxPerSecond, state.offset, progress);
+        this.uploadInstanceData(segments, state.pxPerSecond, state.offset, progress);
 
         const topHeight = bounds.height * topHeightRatio;
         const trapezoidHeight = bounds.height * trapezoidHeightRatio;
@@ -57,17 +53,12 @@ export class ExpandedEnumGeometryRenderer {
         const color = metadata.color;
         const [r, g, b, a] = hexToRgba(color);
 
-        const leftTimeDouble = state.offset / state.pxPerSecond;
-        const timeOffset = timeOffsetUniforms(leftTimeDouble);
-
         shaders.expandedEnum.bind({
             u_bounds: [bounds.width, bounds.height],
             u_topY: 0,
             u_topHeight: topHeight,
             u_bottomY: bottomY,
             u_bottomHeight: bottomHeight,
-            ...timeOffset,
-            u_pxPerSecond: state.pxPerSecond,
             u_color: [r, g, b, a],
             u_nullValue: signal.null ?? 0,
             u_hasNullValue: signal.null !== undefined,
@@ -93,14 +84,10 @@ export class ExpandedEnumGeometryRenderer {
         }
 
         if (!this.vao) {
-            this.vao = resources.createVAO(
-                shaders.expandedEnum,
-                this.instanceBuffers.dataBuffer,
-                this.instanceBuffers.timeBuffer
-            );
+            this.vao = resources.createVAO(shaders.expandedEnum, this.instanceBuffers.buffer);
         }
 
-        this.uploadInstanceData([segment], signal, state.pxPerSecond, state.offset, progress);
+        this.uploadInstanceData([segment], state.pxPerSecond, state.offset, progress);
 
         const topHeight = bounds.height * topHeightRatio;
         const trapezoidHeight = bounds.height * trapezoidHeightRatio;
@@ -109,17 +96,12 @@ export class ExpandedEnumGeometryRenderer {
 
         const [r, g, b, a] = hexToRgba(highlightColor);
 
-        const leftTimeDouble = state.offset / state.pxPerSecond;
-        const timeOffset = timeOffsetUniforms(leftTimeDouble);
-
         shaders.expandedEnum.bind({
             u_bounds: [bounds.width, bounds.height],
             u_topY: 0,
             u_topHeight: topHeight,
             u_bottomY: bottomY,
             u_bottomHeight: bottomHeight,
-            ...timeOffset,
-            u_pxPerSecond: state.pxPerSecond,
             u_color: [r, g, b, a],
             u_nullValue: signal.null ?? 0,
             u_hasNullValue: signal.null !== undefined,
@@ -129,9 +111,9 @@ export class ExpandedEnumGeometryRenderer {
         shaders.expandedEnum.unbind();
     }
 
+    // We calculate the positions here because the shader's floats aren't precise enough
     private uploadInstanceData(
         segments: ExpandedSegment[],
-        signal: Signal,
         pxPerSecond: number,
         offset: number,
         progress: number
@@ -139,36 +121,24 @@ export class ExpandedEnumGeometryRenderer {
         const { gl, instanceBuffers } = this;
         if (!instanceBuffers) return;
 
-        const { timeData, dataData, timeBuffer, dataBuffer } = instanceBuffers;
+        const { data, buffer } = instanceBuffers;
 
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
 
-            const { startTime, endTime } = seg;
-            const startHigh = Math.fround(startTime);
-            const endHigh = Math.fround(endTime);
+            const topLeftX = seg.startTime * pxPerSecond - offset;
+            const topRightX = seg.endTime * pxPerSecond - offset;
 
-            const topLeftX = startTime * pxPerSecond - offset;
-            const topRightX = endTime * pxPerSecond - offset;
-            const bottomLeftX = topLeftX + (seg.renderStartX - topLeftX) * progress;
-            const bottomRightX = topRightX + (seg.renderEndX - topRightX) * progress;
-
-            const timeOff = i * 5;
-            timeData[timeOff + 0] = startHigh;
-            timeData[timeOff + 1] = endHigh;
-            timeData[timeOff + 2] = startTime - startHigh;
-            timeData[timeOff + 3] = endTime - endHigh;
-            timeData[timeOff + 4] = seg.value;
-
-            const dataOff = i * 2;
-            dataData[dataOff + 0] = bottomLeftX;
-            dataData[dataOff + 1] = bottomRightX;
+            const at = i * 5;
+            data[at] = topLeftX;
+            data[at + 1] = topRightX;
+            data[at + 2] = topLeftX + (seg.renderStartX - topLeftX) * progress;
+            data[at + 3] = topRightX + (seg.renderEndX - topRightX) * progress;
+            data[at + 4] = seg.value;
         }
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, timeBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, timeData.subarray(0, segments.length * 5), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, dataBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, dataData.subarray(0, segments.length * 2), gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, segments.length * 5), gl.DYNAMIC_DRAW);
     }
 
     dispose(): void {

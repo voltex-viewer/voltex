@@ -1,19 +1,12 @@
 attribute vec2 position;
-attribute float pointATimeHigh;
-attribute float pointATimeLow;
-attribute float pointAValue;
-attribute float pointBTimeHigh;
-attribute float pointBTimeLow;
-attribute float pointBValue;
-attribute float pointCTimeHigh;
-attribute float pointCTimeLow;
-attribute float pointCValue;
+// x is the time relative to the buffer's base, and y is the value
+attribute vec2 pointA;
+attribute vec2 pointB;
+attribute vec2 pointC;
 
 uniform vec2 u_bounds;
 uniform float u_width;
-uniform float u_timeOffsetHigh;
-uniform float u_timeOffsetLow;
-uniform float u_one;
+uniform float u_baseOffset;
 uniform float u_pxPerSecond;
 uniform float u_yScale;
 uniform float u_yOffset;
@@ -22,29 +15,24 @@ uniform bool u_hasNullValue;
 
 void main() {
     // Discard bevel joins connected to null values
-    if (u_hasNullValue && (abs(pointAValue - u_nullValue) < 0.001 || abs(pointBValue - u_nullValue) < 0.001 || abs(pointCValue - u_nullValue) < 0.001)) {
+    if (u_hasNullValue && (abs(pointA.y - u_nullValue) < 0.001 || abs(pointB.y - u_nullValue) < 0.001 || abs(pointC.y - u_nullValue) < 0.001)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    // Emulated double precision
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
-    float diffC = (pointCTimeHigh - u_timeOffsetHigh) * u_one + (pointCTimeLow - u_timeOffsetLow);
-    
     // Transform signal points to screen coordinates
     vec2 screenPointA = vec2(
-        diffA * u_pxPerSecond,
-        u_bounds.y / 2.0 - (pointAValue + u_yOffset) * u_yScale * u_bounds.y * 0.5
+        (pointA.x + u_baseOffset) * u_pxPerSecond,
+        u_bounds.y / 2.0 - (pointA.y + u_yOffset) * u_yScale * u_bounds.y * 0.5
     );
     
     vec2 screenPointB = vec2(
-        diffB * u_pxPerSecond,
-        u_bounds.y / 2.0 - (pointBValue + u_yOffset) * u_yScale * u_bounds.y * 0.5
+        (pointB.x + u_baseOffset) * u_pxPerSecond,
+        u_bounds.y / 2.0 - (pointB.y + u_yOffset) * u_yScale * u_bounds.y * 0.5
     );
     
     vec2 screenPointC = vec2(
-        diffC * u_pxPerSecond,
-        u_bounds.y / 2.0 - (pointCValue + u_yOffset) * u_yScale * u_bounds.y * 0.5
+        (pointC.x + u_baseOffset) * u_pxPerSecond,
+        u_bounds.y / 2.0 - (pointC.y + u_yOffset) * u_yScale * u_bounds.y * 0.5
     );
     
     // Calculate tangent and normal vectors

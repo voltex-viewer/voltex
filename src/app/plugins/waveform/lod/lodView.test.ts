@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RenderMode, tileColumns, tileDuration, type SignalBackend, type Tile } from '@voltex-viewer/plugin-api';
+import { lodLevel } from '@voltex-viewer/signal-utils';
 import { SignalCache } from '../../../signalCache';
 import { LodView } from './lodView';
 
@@ -163,7 +164,7 @@ describe('LodView raw tiles', () => {
         for (let pxPerSecond = 1; pxPerSecond <= 512; pxPerSecond *= 2) {
             view.update(500, 500 + 100 / pxPerSecond, pxPerSecond, Infinity);
             const g = view.geometry!;
-            expect(g.raw).toBe(true);
+            expect(view.raw).toBe(true);
             expect(g.blockCount).toBe(0);
             expect(g.time[0]).toBeLessThanOrEqual(500);
             expect(g.time[g.length - 1]).toBeGreaterThanOrEqual(500 + 100 / pxPerSecond);
@@ -186,7 +187,7 @@ describe('LodView raw tiles', () => {
         view.update(500, 600, 1, Infinity);
         expect(pending.length).toBeGreaterThan(0);
         const g = view.geometry!;
-        expect(g.raw).toBe(true);
+        expect(view.raw).toBe(true);
         expect(g.blockCount).toBe(0);
     });
 
@@ -217,7 +218,7 @@ describe('LodView raw tiles', () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         view.update(128, 256, 8, Infinity);
         expect(view.geometry!.blockCount).toBeGreaterThan(0);
-        expect(view.geometry!.raw).toBe(true);
+        expect(view.raw).toBe(true);
     });
 });
 
@@ -348,5 +349,59 @@ describe('LodView live', () => {
         }
         // No further behind than one growth, before its tiles load
         expect(lag).toBeLessThanOrEqual(growth + 1e-6);
+    });
+});
+
+describe('LodView pieces', () => {
+    // Loads a single tile containing every sample, so the view keeps using it at any zoom level
+    async function loadedRaw(times: number[]): Promise<LodView> {
+        const { signal, flush } = asyncSignal(times);
+        const view = lodView(signal);
+        view.update(0, 1000, 1 / 4, Infinity);
+        await flush();
+        view.update(0, 1000, 1 / 4, Infinity);
+        return view;
+    }
+
+    it('splits a raw tile so no piece is wider than a tile at the view\'s level', async () => {
+        const view = await loadedRaw(Array.from({ length: 1000 }, (_, i) => i));
+        const pxPerSecond = 1e9;
+        view.update(500.25, 500.25 + 1000 / pxPerSecond, pxPerSecond, Infinity);
+        const duration = tileDuration(lodLevel(pxPerSecond));
+        expect(view.pieces.length).toBeGreaterThan(1);
+        for (const piece of view.pieces) {
+            expect(piece.end - piece.start).toBe(duration);
+        }
+        expect(view.raw).toBe(true);
+        // There are no samples on screen, so the line is drawn between the nearest ones on each side
+        expect(view.before?.time).toBe(500);
+        expect(view.after?.time).toBe(501);
+    });
+
+    it('places samples to well under a pixel in float32 when zoomed far into sparse data', async () => {
+        const times = Array.from({ length: 1000 }, (_, i) => i + 0.123456789);
+        const view = await loadedRaw(times);
+        const pxPerSecond = 1e9;
+        const left = 700.123456789 - 500 / pxPerSecond;
+        view.update(left, left + 1000 / pxPerSecond, pxPerSecond, Infinity);
+        const f = Math.fround;
+        const baseDuration = tileDuration(view.level) * 64;
+        const base = Math.floor(view.pieces[0].start / baseDuration) * baseDuration;
+        let checked = 0;
+        for (const piece of view.pieces) {
+            for (const t of piece.tile.time.filter(t => t >= piece.start && t < piece.end)) {
+                const x = f(f(t - base) + f(base - left)) * pxPerSecond;
+                expect(Math.abs(x - (t - left) * pxPerSecond)).toBeLessThan(0.01);
+                checked++;
+            }
+        }
+        expect(checked).toBe(1);
+    });
+
+    it('counts the points on screen from the tiles', async () => {
+        const view = await loadedRaw(Array.from({ length: 1000 }, (_, i) => i));
+        view.update(100, 200, 4, Infinity);
+        expect(view.pointsBetween(100, 200)).toBe(100);
+        expect(view.pointsBetween(100, 200)).toBe(view.geometry!.time.filter(t => t >= 100 && t < 200).length);
     });
 });

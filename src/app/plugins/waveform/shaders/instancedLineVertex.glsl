@@ -1,16 +1,11 @@
 attribute vec2 position;
-attribute float pointATimeHigh;
-attribute float pointATimeLow;
-attribute float pointAValue;
-attribute float pointBTimeHigh;
-attribute float pointBTimeLow;
-attribute float pointBValue;
+// x is the time relative to the buffer's base, and y is the value
+attribute vec2 pointA;
+attribute vec2 pointB;
 
 uniform vec2 u_bounds;
 uniform float u_width;
-uniform float u_timeOffsetHigh;
-uniform float u_timeOffsetLow;
-uniform float u_one;
+uniform float u_baseOffset;
 uniform float u_pxPerSecond;
 uniform float u_yScale;
 uniform float u_yOffset;
@@ -20,25 +15,21 @@ uniform bool u_hasNullValue;
 
 void main() {
     // Discard line segments connected to null values
-    if (u_hasNullValue && (abs(pointAValue - u_nullValue) < 0.001 || abs(pointBValue - u_nullValue) < 0.001)) {
+    if (u_hasNullValue && (abs(pointA.y - u_nullValue) < 0.001 || abs(pointB.y - u_nullValue) < 0.001)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    // Emulated double precision - compute time differences identically for both points
-    // This ensures pointB of instance N produces the same screen X as pointA of instance N+1
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
+    // Use the same calculation for both points so that each line starts exactly where the previous one ended
+    float screenXA = (pointA.x + u_baseOffset) * u_pxPerSecond;
+    float screenXB = (pointB.x + u_baseOffset) * u_pxPerSecond;
     
-    float screenXA = diffA * u_pxPerSecond;
-    float screenXB = diffB * u_pxPerSecond;
-    
-    float screenYA = (u_bounds.y - (pointAValue + u_yOffset) * u_yScale * u_bounds.y) * 0.5;
+    float screenYA = (u_bounds.y - (pointA.y + u_yOffset) * u_yScale * u_bounds.y) * 0.5;
     float screenYB;
     
     if (u_discrete) {
         screenYB = screenYA;  // Same Y as pointA for discrete
     } else {
-        screenYB = (u_bounds.y - (pointBValue + u_yOffset) * u_yScale * u_bounds.y) * 0.5;
+        screenYB = (u_bounds.y - (pointB.y + u_yOffset) * u_yScale * u_bounds.y) * 0.5;
     }
     
     vec2 screenPointA = vec2(screenXA, screenYA);

@@ -1,8 +1,9 @@
-import { hexToRgba, RenderMode, type RenderContext, type Signal, type PluginContext, type RenderObject, type Row, type RenderBounds, type MouseEvent as PluginMouseEvent, type Sample, SignalMetadata, formatValueForDisplay } from '@voltex-viewer/plugin-api';
+import { hexToRgba, RenderMode, type RenderContext, type Signal, type PluginContext, type RenderObject, type Row, type RenderBounds, type MouseEvent as PluginMouseEvent, type Sample, SignalMetadata, formatValueForDisplay, signalShift } from '@voltex-viewer/plugin-api';
 import { displayValue, lodLevel, NeighbourCache } from '@voltex-viewer/signal-utils';
 import { type WaveformConfig } from './waveformConfig';
 import type { SignalTooltipData, TooltipData } from './waveformTooltipRenderObject';
-import type { BufferData, SignalBufferData } from './waveformRendererPlugin';
+import type { SignalBufferData } from './waveformRendererPlugin';
+import { createBufferData, deleteBufferData, uploadSamples, type BufferData } from './drawBuffers';
 import { estimateSample, type SampleEstimate } from './lod/estimate';
 import type { WaveformShaders } from './waveformShaders';
 import { WaveformRenderObject } from './waveformRenderObject';
@@ -103,20 +104,7 @@ export class WaveformRowHoverOverlayRenderObject {
                 
 
                 // Create dedicated highlight buffers for this signal
-                const highlightTimeHighBuffer = context.webgl.gl.createBuffer();
-                const highlightTimeLowBuffer = context.webgl.gl.createBuffer();
-                const highlightValueBuffer = context.webgl.gl.createBuffer();
-                if (!highlightTimeHighBuffer || !highlightTimeLowBuffer || !highlightValueBuffer) {
-                    throw new Error('Failed to create highlight buffers');
-                }
-
-                const bufferData: BufferData = {
-                    timeHighBuffer: highlightTimeHighBuffer,
-                    timeLowBuffer: highlightTimeLowBuffer,
-                    valueBuffer: highlightValueBuffer,
-                    bufferCapacity: 0,
-                    bufferLength: 0,
-                };
+                const bufferData = createBufferData(context.webgl.gl);
 
                 // Store the buffer references for direct access
                 this.highlightBuffers.set(signal, bufferData);
@@ -152,9 +140,7 @@ export class WaveformRowHoverOverlayRenderObject {
     dispose(): void {
         // Clean up highlight buffers
         for (const bufferData of this.highlightBuffers.values()) {
-            this.context.webgl.gl.deleteBuffer(bufferData.timeHighBuffer);
-            this.context.webgl.gl.deleteBuffer(bufferData.timeLowBuffer);
-            this.context.webgl.gl.deleteBuffer(bufferData.valueBuffer);
+            deleteBufferData(this.context.webgl.gl, bufferData);
         }
         
         // Clean up expanded highlight renderer
@@ -184,7 +170,7 @@ export class WaveformRowHoverOverlayRenderObject {
         if (this.mouse === null) {
             this._tooltipData = null;
             for (const buffer of this.highlightBuffers.values()) {
-                buffer.bufferLength = 0;
+                buffer.pointCount = 0;
             }
             return false;
         }
@@ -209,7 +195,7 @@ export class WaveformRowHoverOverlayRenderObject {
             );
 
             const highlightBufferData = this.highlightBuffers.get(signal);
-            if (highlightBufferData) highlightBufferData.bufferLength = 0;
+            if (highlightBufferData) highlightBufferData.pointCount = 0;
 
             const sample = this.hoveredSample(signal, time, signalMetadata.renderMode, context.dpr);
             if (sample === null) continue;
@@ -291,30 +277,9 @@ export class WaveformRowHoverOverlayRenderObject {
         // Get the highlight buffer data directly from our stored references
         const highlightBufferData = this.highlightBuffers.get(signal);
         if (highlightBufferData) {
-            // Convert points to separate time high/low and value arrays for WebGL buffers
-            const timeHighData = new Float32Array(points.length);
-            const timeLowData = new Float32Array(points.length);
-            const valueData = new Float32Array(points.map(p => p.value));
-
-            for (let i = 0; i < points.length; i++) {
-                const time = points[i].time;
-                const high = Math.fround(time);
-                timeHighData[i] = high;
-                timeLowData[i] = time - high;
-            }
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, highlightBufferData.timeHighBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, timeHighData, gl.DYNAMIC_DRAW);
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, highlightBufferData.timeLowBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, timeLowData, gl.DYNAMIC_DRAW);
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, highlightBufferData.valueBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, valueData, gl.DYNAMIC_DRAW);
-
-            // Update buffer metadata
-            highlightBufferData.bufferLength = points.length;
-            highlightBufferData.bufferCapacity = points.length;
+            const { state } = context;
+            const leftTime = state.offset / state.pxPerSecond - signalShift(signal, state);
+            uploadSamples(gl, highlightBufferData, points, leftTime);
         }
     }
 

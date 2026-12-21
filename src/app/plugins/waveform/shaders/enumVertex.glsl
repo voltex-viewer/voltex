@@ -1,14 +1,10 @@
 attribute vec2 position;
-attribute float pointATimeHigh;
-attribute float pointATimeLow;
-attribute float pointAValue;
-attribute float pointBTimeHigh;
-attribute float pointBTimeLow;
+// x is the time relative to the buffer's base, and y is the value
+attribute vec2 pointA;
+attribute vec2 pointB;
 
 uniform vec2 u_bounds;
-uniform float u_timeOffsetHigh;
-uniform float u_timeOffsetLow;
-uniform float u_one;
+uniform float u_baseOffset;
 uniform float u_pxPerSecond;
 
 varying float v_value;
@@ -17,20 +13,13 @@ varying vec2 v_rectSize;
 
 void main() {
     // Pass the value to fragment shader for coloring
-    v_value = pointAValue;
-    
-    // Interpolate time (high and low parts separately) to ensure adjacent rects share exact edge positions
-    float timeHigh = mix(pointATimeHigh, pointBTimeHigh, position.x);
-    float timeLow = mix(pointATimeLow, pointBTimeLow, position.x);
-    
-    // Emulated double precision: subtract offset from both parts
-    float diff = (timeHigh - u_timeOffsetHigh) * u_one + (timeLow - u_timeOffsetLow);
-    float screenX = diff * u_pxPerSecond;
-    
-    // Calculate rect width for border detection
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
-    float rectWidth = (diffB - diffA) * u_pxPerSecond;
+    v_value = pointA.y;
+
+    float screenXA = (pointA.x + u_baseOffset) * u_pxPerSecond;
+    float screenXB = (pointB.x + u_baseOffset) * u_pxPerSecond;
+    // Interpolating could leave small gaps between neighbouring rectangles, so use the exact position of each edge
+    float screenX = position.x < 0.5 ? screenXA : screenXB;
+    float rectWidth = screenXB - screenXA;
     
     // position.y ranges from -0.5 to 0.5, scale to full viewport height
     vec2 point = vec2(screenX, u_bounds.y / 2.0 + position.y * u_bounds.y);

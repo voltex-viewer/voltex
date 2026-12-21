@@ -10,8 +10,7 @@ function geometry(points: [number, number, number][]): LodGeometry {
         changes: Float64Array.from(points.map(p => p[2])),
         exact: null,
         length: points.length,
-        raw: false,
-        blocks: new Float32Array(0),
+        blocks: new Float64Array(0),
         blockCount: 0,
     };
 }

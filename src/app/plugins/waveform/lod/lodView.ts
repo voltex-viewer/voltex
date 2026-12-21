@@ -9,14 +9,13 @@ export interface LodGeometry {
     // Exact values for 64-bit sources, otherwise null
     exact: (bigint | undefined)[] | null;
     length: number;
-    // True when every sample in the tiles on screen is a point
-    raw: boolean;
-    // [startHigh, startLow, endHigh, endLow, min, max] per block
-    blocks: Float32Array;
+    // [start, end, min, max] per block
+    blocks: Float64Array;
     blockCount: number;
 }
 
-interface Piece {
+/** The part of a tile that we draw. It is never wider than a tile at the view's level. */
+export interface Piece {
     tile: Tile;
     level: number;
     start: number;
@@ -30,9 +29,41 @@ export class LodView {
     private shownPieces: Piece[] = [];
     private readonly loading = new Set<string>();
     private readonly writer = new GeometryWriter();
-    geometry: LodGeometry | null = null;
+    private joined = 0;
+    /** Increases every time the pieces change. It is 0 until there is something to draw. */
+    version = 0;
+    level = 0;
+    /** True when every sample in the pieces on screen is a point */
+    raw = true;
+    // The lines into and out of the view, which zoomed in far may be all there is to draw
+    before: Sample | null = null;
+    after: Sample | null = null;
 
     constructor(private readonly signal: Signal) {}
+
+    get pieces(): readonly Piece[] {
+        return this.shownPieces;
+    }
+
+    /** All the points and blocks in the view, or null if nothing has loaded yet. */
+    get geometry(): LodGeometry | null {
+        if (this.version === 0) return null;
+        if (this.joined !== this.version) {
+            join(this.shownPieces, this.level, this.before, this.after, this.signal.null, this.writer);
+            this.joined = this.version;
+        }
+        return this.writer;
+    }
+
+    pointsBetween(start: number, end: number): number {
+        let count = 0;
+        for (const { tile, start: from, end: to } of this.shownPieces) {
+            const a = Math.max(start, from);
+            const b = Math.min(end, to);
+            if (a < b) count += lowerBound(tile.time, b) - lowerBound(tile.time, a);
+        }
+        return count;
+    }
 
     update(start: number, end: number, pxPerSecond: number, deadline: number): { changed: boolean; busy: boolean } {
         const signal = this.signal;
@@ -69,7 +100,10 @@ export class LodView {
         let complete = true;
         for (const cover of coverView(signal, start, end, level)) {
             if ('raw' in cover) {
-                pieces.push({ tile: cover.raw.tile, level: cover.level, start: cover.first * duration, end: (cover.last + 1) * duration });
+                // A raw tile can be much wider than the screen when zoomed in, so split it into smaller pieces
+                for (let index = cover.first; index <= cover.last; index++) {
+                    pieces.push({ tile: cover.raw.tile, level: cover.level, start: index * duration, end: (index + 1) * duration });
+                }
                 continue;
             }
             const { index, coarse } = cover;
@@ -89,7 +123,12 @@ export class LodView {
             return { changed: false, busy };
         }
         this.shownPieces = pieces;
-        this.geometry = join(pieces, level, start, end, signal.null, this.writer);
+        this.level = level;
+        // The margins either side are off screen, so don't decide whether what's shown is raw
+        this.raw = pieces.every(p => !(p.end > start && p.start < end) || isRawTile(p.tile));
+        this.before = pieces.length > 0 ? sampleBefore(pieces[0]) : null;
+        this.after = pieces.length > 0 ? sampleAfter(pieces[pieces.length - 1]) : null;
+        this.version++;
         return { changed: true, busy };
     }
 
@@ -117,8 +156,8 @@ function samePieces(a: Piece[], b: Piece[]): boolean {
     return a.length === b.length && a.every((p, i) => p.tile === b[i].tile && p.start === b[i].start && p.end === b[i].end);
 }
 
-function grow<T extends Float32Array | Float64Array>(array: T, length: number): T {
-    const grown = new (array.constructor as { new(n: number): T })(length);
+function grow(array: Float64Array, length: number): Float64Array<ArrayBuffer> {
+    const grown = new Float64Array(length);
     grown.set(array);
     return grown;
 }
@@ -130,25 +169,72 @@ class GeometryWriter implements LodGeometry {
     changes = new Float64Array(1024);
     exact: (bigint | undefined)[] | null = null;
     length = 0;
-    raw = true;
-    blocks = new Float32Array(6 * 64);
+    blocks = new Float64Array(4 * 64);
     blockCount = 0;
+    private samplesMissing = false;
 
     reset(): void {
         this.length = 0;
+        this.samplesMissing = false;
         this.exact = null;
-        this.raw = true;
         this.blockCount = 0;
     }
 
-    points({ tile, start, end }: Piece, knownChanges: boolean): void {
+    points({ tile, start, end }: Piece): void {
         const { time, value, changes, exact } = tile;
         const from = lowerBound(time, start);
         const to = lowerBound(time, end);
         this.reserve(to - from);
         for (let i = from; i < to; i++) {
-            this.write(time[i], value[i], knownChanges || i > from ? changes[i] : NaN, exact?.[i]);
+            this.write(time[i], value[i], changes[i], exact?.[i]);
         }
+    }
+
+    // A column with several points was drawn as a vertical stroke, so stretched it becomes a block spanning its
+    // points and the lines into it from adjacent columns
+    coarse(piece: Piece, nullValue: number | undefined): void {
+        const { tile: { time, value, exact }, start, end } = piece;
+        const width = Math.pow(2, piece.level);
+        const columnOf = (i: number) => Math.floor(time[i] / width);
+        const addPoint = (i: number) => {
+            if (time[i] >= start && time[i] < end) {
+                this.point({ time: time[i], value: value[i], exact: exact?.[i] }, NaN);
+            }
+        };
+
+        // Many pieces share a coarse tile, so only look at this piece's columns
+        let first = lowerBound(time, Math.floor(start / width) * width);
+        let column = columnOf(first);
+        while (first < time.length && column * width < end) {
+            let last = first + 1;
+            while (last < time.length && columnOf(last) === column) last++;
+            const next = columnOf(last);
+
+            addPoint(first);
+            if (last - first > 1) {
+                // Include the points either side if they're in the next column over
+                const from = first > 0 && columnOf(first - 1) === column - 1 ? first - 1 : first;
+                const to = next === column + 1 ? last + 1 : last;
+                let min = Infinity;
+                let max = -Infinity;
+                let drawn = false;
+                for (let i = from; i < to; i++) {
+                    if (value[i] === nullValue) continue;
+                    min = Math.min(min, value[i]);
+                    max = Math.max(max, value[i]);
+                    drawn = true;
+                }
+                if (drawn) {
+                    this.block(Math.max(start, column * width), Math.min(end, (column + 1) * width), min, max);
+                }
+                addPoint(last - 1);
+            }
+            first = last;
+            column = next;
+        }
+
+        // Coarse tiles leave out some samples, so we don't know how many changes there are before the next point
+        this.samplesMissing = true;
     }
 
     point(point: Sample, changes: number): void {
@@ -157,16 +243,12 @@ class GeometryWriter implements LodGeometry {
     }
 
     block(start: number, end: number, min: number, max: number): void {
-        const offset = this.blockCount * 6;
-        if (offset + 6 > this.blocks.length) this.blocks = grow(this.blocks, this.blocks.length * 2);
-        const startHigh = Math.fround(start);
-        const endHigh = Math.fround(end);
-        this.blocks[offset] = startHigh;
-        this.blocks[offset + 1] = start - startHigh;
-        this.blocks[offset + 2] = endHigh;
-        this.blocks[offset + 3] = end - endHigh;
-        this.blocks[offset + 4] = min;
-        this.blocks[offset + 5] = max;
+        const offset = this.blockCount * 4;
+        if (offset + 4 > this.blocks.length) this.blocks = grow(this.blocks, this.blocks.length * 2);
+        this.blocks[offset] = start;
+        this.blocks[offset + 1] = end;
+        this.blocks[offset + 2] = min;
+        this.blocks[offset + 3] = max;
         this.blockCount++;
     }
 
@@ -182,41 +264,50 @@ class GeometryWriter implements LodGeometry {
     private write(time: number, value: number, changes: number, exact: bigint | undefined): void {
         this.time[this.length] = time;
         this.value[this.length] = value;
-        this.changes[this.length] = changes;
+        this.changes[this.length] = this.samplesMissing ? NaN : changes;
+        this.samplesMissing = false;
         if (exact !== undefined && this.exact === null) this.exact = new Array<bigint | undefined>(this.length).fill(undefined);
         this.exact?.push(exact);
         this.length++;
     }
 }
 
-function join(pieces: Piece[], level: number, start: number, end: number, nullValue: number | undefined, out: GeometryWriter): LodGeometry {
+// Coarser than the view, the points of a tile that isn't raw are a summary, so stretched they become blocks
+function drawsPoints(piece: Piece, level: number): boolean {
+    return isRawTile(piece.tile) || piece.level <= level;
+}
+
+function join(pieces: readonly Piece[], level: number, before: Sample | null, after: Sample | null, nullValue: number | undefined, out: GeometryWriter): LodGeometry {
     out.reset();
-    // The lines into and out of the view, which zoomed in far may be all there is to draw
-    const before = pieces.length > 0 ? sampleBefore(pieces[0]) : null;
-    const after = pieces.length > 0 ? sampleAfter(pieces[pieces.length - 1]) : null;
     if (before) {
         out.point(before, NaN);
     }
-    // A piece's first count runs from the last sample before it, which is only the previous point if drawn as points
-    let knownChanges = true;
     for (const piece of pieces) {
-        // The margins either side are off screen, so don't decide whether what's shown is raw
-        if (piece.end > start && piece.start < end) out.raw &&= isRawTile(piece.tile);
-        // Coarser than the view, the points of a tile that isn't raw are a summary, so stretched they become blocks
-        if (isRawTile(piece.tile) || piece.level <= level) {
-            out.points(piece, knownChanges);
-            knownChanges = true;
+        if (drawsPoints(piece, level)) {
+            out.points(piece);
         } else {
-            addCoarse(piece, nullValue, out);
-            knownChanges = false;
+            out.coarse(piece, nullValue);
         }
     }
     if (after) {
-        // Only just off screen, so a guess is fine
         const previous = out.length > 0 ? out.value[out.length - 1] : NaN;
         out.point(after, after.value !== previous ? 1 : 0);
     }
     return out;
+}
+
+const pieceWriter = new GeometryWriter();
+
+/** The returned object is reused, so its contents change the next time this is called. */
+export function pieceGeometry(piece: Piece, level: number, nullValue: number | undefined): LodGeometry {
+    pieceWriter.reset();
+    if (drawsPoints(piece, level)) pieceWriter.points(piece);
+    else pieceWriter.coarse(piece, nullValue);
+    return pieceWriter;
+}
+
+export function pieceKind(piece: Piece, level: number): 'points' | 'coarse' {
+    return drawsPoints(piece, level) ? 'points' : 'coarse';
 }
 
 function sampleBefore({ tile, start }: Piece): Sample | null {
@@ -238,48 +329,4 @@ function lowerBound(time: Float64Array, t: number): number {
         else hi = mid;
     }
     return lo;
-}
-
-// A column with several points was drawn as a vertical stroke, so stretched it becomes a block spanning its
-// points and the lines into it from adjacent columns
-function addCoarse(piece: Piece, nullValue: number | undefined, out: GeometryWriter): void {
-    const { tile: { time, value, exact }, start, end } = piece;
-    const width = Math.pow(2, piece.level);
-    const columnOf = (i: number) => Math.floor(time[i] / width);
-    const addPoint = (i: number) => {
-        if (time[i] >= start && time[i] < end) {
-            out.point({ time: time[i], value: value[i], exact: exact?.[i] }, NaN);
-        }
-    };
-
-    // Many pieces share a coarse tile, so only look at this piece's columns
-    let first = lowerBound(time, Math.floor(start / width) * width);
-    let column = columnOf(first);
-    while (first < time.length && column * width < end) {
-        let last = first + 1;
-        while (last < time.length && columnOf(last) === column) last++;
-        const next = columnOf(last);
-
-        addPoint(first);
-        if (last - first > 1) {
-            // Include the points either side if they're in the next column over
-            const from = first > 0 && columnOf(first - 1) === column - 1 ? first - 1 : first;
-            const to = next === column + 1 ? last + 1 : last;
-            let min = Infinity;
-            let max = -Infinity;
-            let drawn = false;
-            for (let i = from; i < to; i++) {
-                if (value[i] === nullValue) continue;
-                min = Math.min(min, value[i]);
-                max = Math.max(max, value[i]);
-                drawn = true;
-            }
-            if (drawn) {
-                out.block(Math.max(start, column * width), Math.min(end, (column + 1) * width), min, max);
-            }
-            addPoint(last - 1);
-        }
-        first = last;
-        column = next;
-    }
 }

@@ -2,23 +2,15 @@
 precision highp float;
 
 in vec2 position;
-in float pointATimeHigh;
-in float pointATimeLow;
-in float pointBTimeHigh;
-in float pointBTimeLow;
-in float pointAValue;
-in float bottomLeftX;
-in float bottomRightX;
+// The x positions of the top left, top right, bottom left and bottom right corners, in pixels
+in vec4 edges;
+in float value;
 
 uniform vec2 u_bounds;
 uniform float u_topY;
 uniform float u_topHeight;
 uniform float u_bottomY;
 uniform float u_bottomHeight;
-uniform float u_timeOffsetHigh;
-uniform float u_timeOffsetLow;
-uniform float u_one;
-uniform float u_pxPerSecond;
 
 flat out float v_value;
 out vec2 v_screenPos;
@@ -36,13 +28,11 @@ flat out float v_bottomStart;
 flat out float v_bottomEnd;
 
 void main() {
-    v_value = pointAValue;
-    
-    // Calculate top edge positions using double precision math
-    float diffA = (pointATimeHigh - u_timeOffsetHigh) * u_one + (pointATimeLow - u_timeOffsetLow);
-    float diffB = (pointBTimeHigh - u_timeOffsetHigh) * u_one + (pointBTimeLow - u_timeOffsetLow);
-    float topLeftX = diffA * u_pxPerSecond;
-    float topRightX = diffB * u_pxPerSecond;
+    v_value = value;
+    float topLeftX = edges.x;
+    float topRightX = edges.y;
+    float bottomLeftX = edges.z;
+    float bottomRightX = edges.w;
     
     // Use ternary to select exact values - avoids any interpolation error
     bool isRightEdge = position.x > 0.5;

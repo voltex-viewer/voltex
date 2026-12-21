@@ -32,18 +32,12 @@ export class ExpandedEnumResources {
 
     createVAO(
         program: TypedProgram<ExpandedEnumUniforms, ExpandedEnumAttributes>,
-        dataBuffer: WebGLBuffer,
-        timeBuffer: WebGLBuffer
+        buffer: WebGLBuffer,
     ): ExpandedEnumVAO {
         return program.createVAO({
             position: { buffer: this.geometryBuffer, size: 2 },
-            pointATimeHigh: { buffer: timeBuffer, size: 1, stride: 20, offset: 0, divisor: 1 },
-            pointBTimeHigh: { buffer: timeBuffer, size: 1, stride: 20, offset: 4, divisor: 1 },
-            pointATimeLow: { buffer: timeBuffer, size: 1, stride: 20, offset: 8, divisor: 1 },
-            pointBTimeLow: { buffer: timeBuffer, size: 1, stride: 20, offset: 12, divisor: 1 },
-            pointAValue: { buffer: timeBuffer, size: 1, stride: 20, offset: 16, divisor: 1 },
-            bottomLeftX: { buffer: dataBuffer, size: 1, stride: 8, offset: 0, divisor: 1 },
-            bottomRightX: { buffer: dataBuffer, size: 1, stride: 8, offset: 4, divisor: 1 },
+            edges: { buffer, size: 4, stride: 20, offset: 0, divisor: 1 },
+            value: { buffer, size: 1, stride: 20, offset: 16, divisor: 1 },
         });
     }
 
@@ -53,23 +47,19 @@ export class ExpandedEnumResources {
 }
 
 export interface ExpandedInstanceBuffers {
-    timeBuffer: WebGLBuffer;
-    dataBuffer: WebGLBuffer;
-    timeData: Float32Array;
-    dataData: Float32Array;
+    buffer: WebGLBuffer;
+    // Each segment has the x position of its top left, top right, bottom left and bottom right corners in pixels, then its value
+    data: Float32Array;
     capacity: number;
 }
 
 export function createInstanceBuffers(gl: WebGL2RenderingContext, initialCapacity: number): ExpandedInstanceBuffers {
-    const timeBuffer = gl.createBuffer();
-    const dataBuffer = gl.createBuffer();
-    if (!timeBuffer || !dataBuffer) throw new Error('Failed to create instance buffers');
+    const buffer = gl.createBuffer();
+    if (!buffer) throw new Error('Failed to create instance buffers');
 
     return {
-        timeBuffer,
-        dataBuffer,
-        timeData: new Float32Array(initialCapacity * 5), // 5 floats per instance: aTimeH, bTimeH, aTimeL, bTimeL, value
-        dataData: new Float32Array(initialCapacity * 2), // 2 floats per instance: bottomLeftX, bottomRightX
+        buffer,
+        data: new Float32Array(initialCapacity * 5),
         capacity: initialCapacity,
     };
 }
@@ -81,12 +71,10 @@ export function ensureInstanceBufferCapacity(
     if (buffers.capacity >= requiredCapacity) return;
 
     const newCapacity = Math.max(requiredCapacity, buffers.capacity * 2);
-    buffers.timeData = new Float32Array(newCapacity * 5);
-    buffers.dataData = new Float32Array(newCapacity * 2);
+    buffers.data = new Float32Array(newCapacity * 5);
     buffers.capacity = newCapacity;
 }
 
 export function disposeInstanceBuffers(gl: WebGL2RenderingContext, buffers: ExpandedInstanceBuffers): void {
-    gl.deleteBuffer(buffers.timeBuffer);
-    gl.deleteBuffer(buffers.dataBuffer);
+    gl.deleteBuffer(buffers.buffer);
 }

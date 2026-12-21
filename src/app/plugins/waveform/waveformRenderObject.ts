@@ -1,8 +1,8 @@
 import { hexToRgba, RenderMode, Row, type RenderContext, type RenderBounds, type RenderObject, type Signal, type WaveformState, SignalMetadata, formatValueForDisplay, signalShift } from "@voltex-viewer/plugin-api";
 import { TypedVAO } from '@voltex-viewer/signal-utils';
-import type { BufferData } from './waveformRendererPlugin';
+import { pointBytes, type BufferData } from './drawBuffers';
 import { WaveformConfig } from './waveformConfig';
-import { WaveformShaders, timeOffsetUniforms, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
+import { WaveformShaders, SharedUniforms, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
 import {
     type ExpandedSegment,
     type ExpandedEnumResources,
@@ -20,7 +20,7 @@ export class WaveformRenderObject {
     private bevelVAO: BevelVAO | null = null;
     private dotVAO: DotVAO | null = null;
     private blockVAO: BlockVAO | null = null;
-    private cachedRenderMode: RenderMode | null = null;
+    private enumVAO: LineVAO | null = null;
 
     private expandedController: ExpandedEnumController | null = null;
 
@@ -46,6 +46,7 @@ export class WaveformRenderObject {
                 this.bevelVAO?.delete();
                 this.dotVAO?.delete();
                 this.blockVAO?.delete();
+                this.enumVAO?.delete();
                 this.expandedController?.dispose();
             },
         });
@@ -92,67 +93,31 @@ export class WaveformRenderObject {
 
         const renderMode = this.metadata.renderMode;
 
-        // Invalidate VAOs if render mode or buffers changed
-        if (this.lineVAO && (this.cachedRenderMode !== renderMode ||
-            this.lineVAO.attributes.pointATimeHigh.buffer !== this.bufferData.timeHighBuffer ||
-            this.lineVAO.attributes.pointATimeLow.buffer !== this.bufferData.timeLowBuffer ||
-            this.lineVAO.attributes.pointAValue.buffer !== this.bufferData.valueBuffer)) {
-
-            this.lineVAO.delete();
-            this.lineVAO = null;
-            if (this.bevelVAO) {
-                this.bevelVAO.delete();
-                this.bevelVAO = null;
-            }
-        }
-        if (this.dotVAO && (this.cachedRenderMode !== renderMode ||
-            this.dotVAO.attributes.timePosHigh.buffer !== this.bufferData.timeHighBuffer ||
-            this.dotVAO.attributes.timePosLow.buffer !== this.bufferData.timeLowBuffer ||
-            this.dotVAO.attributes.valuePos.buffer !== this.bufferData.valueBuffer)) {
-
-            this.dotVAO.delete();
-            this.dotVAO = null;
-        }
-        
         // Clear expanded state when not in expanded mode
         if (renderMode !== RenderMode.ExpandedEnum && this.expandedController) {
             this.expandedController.reset();
         }
-        
-        this.cachedRenderMode = renderMode;
 
-        const color = this.metadata.color;
-        const [r, g, b, a] = hexToRgba(color);
-
-        const leftTimeDouble = this.effectiveOffset(state) / state.pxPerSecond;
-        const timeOffset = timeOffsetUniforms(leftTimeDouble);
+        const data = this.bufferData;
+        const uniforms = {
+            ...this.sharedUniforms(state, bounds),
+            u_yScale: this.row.yScale,
+            u_yOffset: this.row.yOffset,
+        };
 
         if (renderMode === RenderMode.Lines || renderMode === RenderMode.Discrete) {
             const prog = this.waveformPrograms.instancedLine;
-            if (!this.lineVAO) {
-                this.lineVAO = prog.createVAO({
-                    position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
-                    pointATimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBTimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                    pointATimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBTimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                    pointAValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                });
-            }
+            this.lineVAO ??= prog.createVAO({
+                position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
+                pointA: this.pointAttribute(0),
+                pointB: this.pointAttribute(1),
+            });
             prog.bind({
-                u_bounds: [bounds.width, bounds.height],
+                ...uniforms,
                 u_width: this.config.lineWidth,
-                ...timeOffset,
-                u_pxPerSecond: state.pxPerSecond,
-                u_yScale: this.row.yScale,
-                u_yOffset: this.row.yOffset,
-                u_color: [r, g, b, a],
                 u_discrete: renderMode === RenderMode.Discrete,
-                u_nullValue: this.signal.null ?? 0,
-                u_hasNullValue: this.signal.null !== undefined,
             }, this.lineVAO);
-            const instanceCount = this.bufferData.bufferLength - 1;
+            const instanceCount = data.pointCount - 1;
             if (instanceCount > 0) {
                 gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, instanceCount);
             }
@@ -160,118 +125,68 @@ export class WaveformRenderObject {
 
             if (renderMode === RenderMode.Lines) {
                 const bevelProg = this.waveformPrograms.bevelJoin;
-                if (!this.bevelVAO) {
-                    this.bevelVAO = bevelProg.createVAO({
-                        position: { buffer: this.sharedBevelJoinGeometryBuffer, size: 2 },
-                        pointATimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                        pointBTimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                        pointCTimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 8, divisor: 1 },
-                        pointATimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                        pointBTimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                        pointCTimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 8, divisor: 1 },
-                        pointAValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                        pointBValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                        pointCValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 8, divisor: 1 },
-                    });
-                }
+                this.bevelVAO ??= bevelProg.createVAO({
+                    position: { buffer: this.sharedBevelJoinGeometryBuffer, size: 2 },
+                    pointA: this.pointAttribute(0),
+                    pointB: this.pointAttribute(1),
+                    pointC: this.pointAttribute(2),
+                });
                 bevelProg.bind({
-                    u_bounds: [bounds.width, bounds.height],
+                    ...uniforms,
                     u_width: this.config.lineWidth,
-                    ...timeOffset,
-                    u_pxPerSecond: state.pxPerSecond,
-                    u_yScale: this.row.yScale,
-                    u_yOffset: this.row.yOffset,
-                    u_color: [r, g, b, a],
-                    u_discrete: false,
-                    u_nullValue: this.signal.null ?? 0,
-                    u_hasNullValue: this.signal.null !== undefined,
                 }, this.bevelVAO);
-                const bevelInstanceCount = this.bufferData.bufferLength - 2;
+                const bevelInstanceCount = data.pointCount - 2;
                 if (bevelInstanceCount > 0) {
                     gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, bevelInstanceCount);
                 }
                 bevelProg.unbind();
             }
 
-            const blocks = this.bufferData.blocks;
-            if (blocks && blocks.count > 0) {
+            if (data.blockCount > 0) {
                 const blockProg = this.waveformPrograms.block;
-                if (!this.blockVAO) {
-                    this.blockVAO = blockProg.createVAO({
-                        position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
-                        startTimeHigh: { buffer: blocks.buffer, size: 1, stride: 24, offset: 0, divisor: 1 },
-                        startTimeLow: { buffer: blocks.buffer, size: 1, stride: 24, offset: 4, divisor: 1 },
-                        endTimeHigh: { buffer: blocks.buffer, size: 1, stride: 24, offset: 8, divisor: 1 },
-                        endTimeLow: { buffer: blocks.buffer, size: 1, stride: 24, offset: 12, divisor: 1 },
-                        minValue: { buffer: blocks.buffer, size: 1, stride: 24, offset: 16, divisor: 1 },
-                        maxValue: { buffer: blocks.buffer, size: 1, stride: 24, offset: 20, divisor: 1 },
-                    });
-                }
+                this.blockVAO ??= blockProg.createVAO({
+                    position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
+                    block: { buffer: data.blocks, size: 4, stride: 16, offset: 0, divisor: 1 },
+                });
                 blockProg.bind({
-                    u_bounds: [bounds.width, bounds.height],
+                    ...uniforms,
                     u_width: this.config.lineWidth,
-                    ...timeOffset,
-                    u_pxPerSecond: state.pxPerSecond,
-                    u_yScale: this.row.yScale,
-                    u_yOffset: this.row.yOffset,
-                    u_color: [r, g, b, a],
                 }, this.blockVAO);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, blocks.count);
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, data.blockCount);
                 blockProg.unbind();
             }
         } else if (renderMode === RenderMode.Dots) {
             const prog = this.waveformPrograms.dot;
-            if (!this.dotVAO) {
-                this.dotVAO = prog.createVAO({
-                    timePosHigh: { buffer: this.bufferData.timeHighBuffer, size: 1 },
-                    timePosLow: { buffer: this.bufferData.timeLowBuffer, size: 1 },
-                    valuePos: { buffer: this.bufferData.valueBuffer, size: 1 },
-                });
-            }
+            this.dotVAO ??= prog.createVAO({
+                point: { buffer: data.points, size: 2, stride: pointBytes, offset: 0 },
+            });
             prog.bind({
-                u_bounds: [bounds.width, bounds.height],
+                ...uniforms,
                 u_width: this.config.dotSize * context.dpr,
-                ...timeOffset,
-                u_pxPerSecond: state.pxPerSecond,
-                u_yScale: this.row.yScale,
-                u_yOffset: this.row.yOffset,
-                u_color: [r, g, b, a],
-                u_nullValue: this.signal.null ?? 0,
-                u_hasNullValue: this.signal.null !== undefined,
             }, this.dotVAO);
-            gl.drawArrays(gl.POINTS, 0, this.bufferData.bufferLength);
+            gl.drawArrays(gl.POINTS, 0, data.pointCount);
             prog.unbind();
         } else if (renderMode === RenderMode.Enum) {
-            const prog = this.waveformPrograms.enumLine;
-            if (!this.lineVAO) {
-                this.lineVAO = prog.createVAO({
-                    position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
-                    pointATimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBTimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                    pointATimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBTimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                    pointAValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                    pointBValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                });
-            }
-            prog.bind({
-                u_bounds: [bounds.width, bounds.height],
-                ...timeOffset,
-                u_pxPerSecond: state.pxPerSecond,
-                u_color: [r, g, b, a],
-                u_nullValue: this.signal.null ?? 0,
-                u_hasNullValue: this.signal.null !== undefined,
-                u_borderWidth: borderWidth,
-            }, this.lineVAO);
-            const instanceCount = this.bufferData.bufferLength - 1;
-            if (instanceCount > 0) {
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, instanceCount);
-            }
-            prog.unbind();
+            this.renderEnumRects(context, bounds);
         } else if (renderMode === RenderMode.ExpandedEnum) {
             return this.renderExpandedEnum(context, bounds);
         }
         return false;
+    }
+
+    private sharedUniforms(state: WaveformState, bounds: RenderBounds): SharedUniforms {
+        return {
+            u_bounds: [bounds.width, bounds.height],
+            u_baseOffset: this.bufferData.base - this.effectiveOffset(state) / state.pxPerSecond,
+            u_pxPerSecond: state.pxPerSecond,
+            u_color: hexToRgba(this.metadata.color),
+            u_nullValue: this.signal.null ?? 0,
+            u_hasNullValue: this.signal.null !== undefined,
+        };
+    }
+
+    private pointAttribute(shift: number): InstancedLineAttributes['pointA'] {
+        return { buffer: this.bufferData.points, size: 2, stride: pointBytes, offset: shift * pointBytes, divisor: 1 };
     }
 
     private renderEnumText(
@@ -323,47 +238,31 @@ export class WaveformRenderObject {
         }
     }
 
-    private renderEnumBackground(context: RenderContext, bounds: RenderBounds): void {
+    private renderEnumRects(context: RenderContext, bounds: RenderBounds): void {
         const { render, state } = context;
         const { gl } = render;
-
-        const color = this.metadata.color;
-        const [r, g, b, a] = hexToRgba(color);
-
-        const leftTimeDouble = this.effectiveOffset(state) / state.pxPerSecond;
-        const timeOffset = timeOffsetUniforms(leftTimeDouble);
+        const data = this.bufferData;
 
         const prog = this.waveformPrograms.enumLine;
-        if (!this.lineVAO) {
-            this.lineVAO = prog.createVAO({
-                position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
-                pointATimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                pointBTimeHigh: { buffer: this.bufferData.timeHighBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                pointATimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                pointBTimeLow: { buffer: this.bufferData.timeLowBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-                pointAValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 0, divisor: 1 },
-                pointBValue: { buffer: this.bufferData.valueBuffer, size: 1, stride: 4, offset: 4, divisor: 1 },
-            });
-        }
+        this.enumVAO ??= prog.createVAO({
+            position: { buffer: this.sharedInstanceGeometryBuffer, size: 2 },
+            pointA: this.pointAttribute(0),
+            pointB: this.pointAttribute(1),
+        });
+        const rectCount = data.pointCount - 1;
         prog.bind({
-            u_bounds: [bounds.width, bounds.height],
-            ...timeOffset,
-            u_pxPerSecond: state.pxPerSecond,
-            u_color: [r, g, b, a],
-            u_nullValue: this.signal.null ?? 0,
-            u_hasNullValue: this.signal.null !== undefined,
+            ...this.sharedUniforms(state, bounds),
             u_borderWidth: borderWidth,
-        }, this.lineVAO);
-        const instanceCount = this.bufferData.bufferLength - 1;
-        if (instanceCount > 0) {
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, instanceCount);
+        }, this.enumVAO);
+        if (rectCount > 0) {
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, rectCount);
         }
         prog.unbind();
     }
 
     private renderExpandedEnum(context: RenderContext, bounds: RenderBounds): boolean {
         // First render normal enum as background (fast, covers entire signal)
-        this.renderEnumBackground(context, bounds);
+        this.renderEnumRects(context, bounds);
 
         // Create controller lazily when needed
         if (!this.expandedController && this.expandedResources && this.bufferData.runs) {
