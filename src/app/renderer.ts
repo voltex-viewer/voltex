@@ -471,17 +471,19 @@ export class Renderer {
             throw new Error('Canvas has no parent element for sizing');
         }
 
-        const containerWidth = container.clientWidth;
-        const containerHeight = container.clientHeight;
+        const containerRect = container.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
 
-        this.canvas.width = containerWidth * dpr;
-        this.canvas.height = containerHeight * dpr;
-        this.canvas.style.width = `${containerWidth}px`;
-        this.canvas.style.height = `${containerHeight}px`;
+        this.canvas.width = Math.round(containerRect.width * dpr);
+        this.canvas.height = Math.round(containerRect.height * dpr);
 
-        this.rootRenderObject.width = px(containerWidth);
-        this.rootRenderObject.height = px(containerHeight);
+        const width = this.canvas.width / dpr;
+        const height = this.canvas.height / dpr;
+        this.canvas.style.width = `${width}px`;
+        this.canvas.style.height = `${height}px`;
+
+        this.rootRenderObject.width = px(width);
+        this.rootRenderObject.height = px(height);
 
         this.rowContainer.updateViewportWidths();
 
@@ -547,10 +549,10 @@ export class Renderer {
             nextContext = {
                 ...context,
                 viewport: [
-                    bounds.x * context.dpr,
-                    context.canvas.height - (bounds.y + bounds.height) * context.dpr,
-                    bounds.width * context.dpr,
-                    bounds.height * context.dpr
+                    Math.round(bounds.x * context.dpr),
+                    Math.round(context.canvas.height - (bounds.y + bounds.height) * context.dpr),
+                    Math.round(bounds.width * context.dpr),
+                    Math.round(bounds.height * context.dpr)
                 ]
             };
             context.render.gl.viewport(

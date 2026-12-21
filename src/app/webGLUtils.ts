@@ -174,8 +174,8 @@ export class WebGLUtilsImpl {
         const ctx = this.textCtx;
 
         // Create high-DPI canvas
-        canvas.width = textWidth * dpr;
-        canvas.height = textHeight * dpr;
+        canvas.width = Math.ceil(textWidth * dpr);
+        canvas.height = Math.ceil(textHeight * dpr);
         
         // Set CSS size to logical pixels
         canvas.style.width = `${textWidth}px`;
@@ -226,7 +226,7 @@ export class WebGLUtilsImpl {
         this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
         this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, canvas);
 
-        return { texture, width: textWidth, height: textHeight };
+        return { texture, width: canvas.width, height: canvas.height };
     }
 
     drawText(
@@ -272,9 +272,11 @@ export class WebGLUtilsImpl {
             this.cacheKeysUsedThisFrame.add(cacheKey);
         }
 
+        const dpr = window.devicePixelRatio || 1;
         this.text.bind({
-            u_bounds: [bounds.width, bounds.height],
-            u_translation: [Math.floor(x - padding), Math.floor(y - padding)],
+            // Rounded the same way as the viewport, so the text isn't scaled
+            u_bounds: [Math.round(bounds.width * dpr), Math.round(bounds.height * dpr)],
+            u_translation: [Math.round((x - padding) * dpr), Math.round((y - padding) * dpr)],
             u_scale: [textureInfo.width, textureInfo.height],
             u_texture: 0,
         }, this.textVAO);
