@@ -1,8 +1,10 @@
 import { RenderObjectArgs, type RenderBounds, type RenderContext, px } from "@voltex-viewer/plugin-api";
+import { geometry, Shape } from "@voltex-viewer/signal-utils";
 
 export function loadingOverlayRenderObject(): RenderObjectArgs & { updateChannelCount(count: number): void } {
     let channelCount = 0;
     let rotation = 0;
+    let dot: Shape | null = null;
 
     return {
         zIndex: 10000,
@@ -34,73 +36,21 @@ export function loadingOverlayRenderObject(): RenderObjectArgs & { updateChannel
             // Update rotation for animation
             rotation += 0.1;
             
-            // Draw spinner dots using WebGL points
+            // Draw spinner dots
             const spinnerRadius = 25;
             const segments = 8;
-            const dotRadius = 5;
-            
-            // Create shader program for drawing circles
-            const vertexShaderSource = `
-                attribute vec2 position;
-                uniform vec2 resolution;
-                uniform float pointSize;
-                void main() {
-                    vec2 clipSpace = ((position / resolution) * 2.0 - 1.0) * vec2(1, -1);
-                    gl_Position = vec4(clipSpace, 0, 1);
-                    gl_PointSize = pointSize;
-                }
-            `;
-            
-            const fragmentShaderSource = `
-                precision mediump float;
-                uniform vec4 color;
-                void main() {
-                    vec2 coord = gl_PointCoord - vec2(0.5);
-                    if (length(coord) > 0.5) {
-                        discard;
-                    }
-                    gl_FragColor = color;
-                }
-            `;
-            
-            const vertexShader = utils.createShader('vertex-shader', vertexShaderSource);
-            const fragmentShader = utils.createShader('fragment-shader', fragmentShaderSource);
-            const program = utils.createProgram(vertexShader, fragmentShader);
-            
-            gl.useProgram(program);
-            
-            const positionLoc = gl.getAttribLocation(program, 'position');
-            const resolutionLoc = gl.getUniformLocation(program, 'resolution');
-            const pointSizeLoc = gl.getUniformLocation(program, 'pointSize');
-            const colorLoc = gl.getUniformLocation(program, 'color');
-            
-            gl.uniform2f(resolutionLoc, context.canvas.width, context.canvas.height);
-            gl.uniform1f(pointSizeLoc, dotRadius * 2.0 * context.dpr);
-            
-            const positions = new Float32Array(segments * 2);
+            if (!dot) {
+                dot = new Shape(gl);
+                dot.upload(geometry.circle(0, 0, 5, 24));
+            }
             for (let i = 0; i < segments; i++) {
                 const angle = rotation + (i * Math.PI * 2) / segments;
-                positions[i * 2] = (centerX + Math.cos(angle) * spinnerRadius) * context.dpr;
-                positions[i * 2 + 1] = (centerY + Math.sin(angle) * spinnerRadius) * context.dpr;
-            }
-            
-            const buffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
-            
-            gl.enableVertexAttribArray(positionLoc);
-            gl.vertexAttribPointer(positionLoc, 2, gl.FLOAT, false, 0, 0);
-            
-            for (let i = 0; i < segments; i++) {
                 const opacity = 0.3 + (i / segments) * 0.7;
-                gl.uniform4f(colorLoc, 100/255, 150/255, 255/255, opacity);
-                gl.drawArrays(gl.POINTS, i, 1);
+                dot.draw(bounds, {
+                    color: [100/255, 150/255, 255/255, opacity],
+                    offset: [centerX + Math.cos(angle) * spinnerRadius, centerY + Math.sin(angle) * spinnerRadius],
+                });
             }
-            
-            gl.deleteBuffer(buffer);
-            gl.deleteProgram(program);
-            gl.deleteShader(vertexShader);
-            gl.deleteShader(fragmentShader);
             
             // Draw channel count
             const countText = `${channelCount} channel${channelCount !== 1 ? 's' : ''} loaded`;
@@ -118,7 +68,9 @@ export function loadingOverlayRenderObject(): RenderObjectArgs & { updateChannel
             );
             
             return true; // Request next frame for animation
-        }
+        },
+
+        dispose: () => dot?.delete(),
     };
 }
 
