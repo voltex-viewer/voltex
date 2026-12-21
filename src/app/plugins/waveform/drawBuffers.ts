@@ -119,6 +119,13 @@ export class PieceCache {
         return entry;
     }
 
+    dispose(): void {
+        for (const { buffer } of this.entries.values()) {
+            this.gl.deleteBuffer(buffer);
+        }
+        this.entries.clear();
+    }
+
     evict(): void {
         for (const [key, entry] of this.entries) {
             if (this.bytes <= this.maxBytes) break;

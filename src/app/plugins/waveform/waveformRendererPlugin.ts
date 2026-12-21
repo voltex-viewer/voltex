@@ -299,6 +299,21 @@ export default (context: PluginContext): void => {
         }
 
     });
+
+    context.onDisabled(() => {
+        const { gl } = context.webgl;
+        for (const overlay of waveformOverlays.values()) {
+            overlay.dispose();
+        }
+        for (const bufferData of buffers.values()) {
+            deleteBufferData(gl, bufferData);
+        }
+        pieceCache.dispose();
+        gl.deleteBuffer(sharedInstanceGeometryBuffer);
+        gl.deleteBuffer(sharedBevelJoinGeometryBuffer);
+        expandedEnumResources.dispose();
+        waveformPrograms.dispose();
+    });
 };
 
 function shouldUseExpandedMode(

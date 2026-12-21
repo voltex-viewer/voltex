@@ -111,5 +111,16 @@ export class WaveformShaders {
         this.expandedEnum = new TypedProgram<ExpandedEnumUniforms, ExpandedEnumAttributes>(gl, expandedEnumProgram);
         this.dot = new TypedProgram<PointUniforms, DotAttributes>(gl, dotProgram);
         this.block = new TypedProgram<PointUniforms, BlockAttributes>(gl, blockProgram);
+
+        // WebGL keeps them until the programs are deleted
+        for (const shader of [instancedLineVS, bevelJoinVS, enumVS, expandedEnumVS, dotVS, blockVS, lineFS, enumFS, expandedEnumFS, dotFS]) {
+            gl.deleteShader(shader);
+        }
+    }
+
+    dispose(): void {
+        for (const program of [this.instancedLine, this.bevelJoin, this.enumLine, this.expandedEnum, this.dot, this.block]) {
+            program.delete();
+        }
     }
 }

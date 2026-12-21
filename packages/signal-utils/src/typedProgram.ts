@@ -119,4 +119,8 @@ export class TypedProgram<
     unbind(): void {
         this.gl.bindVertexArray(null);
     }
+
+    delete(): void {
+        this.gl.deleteProgram(this.program);
+    }
 }
