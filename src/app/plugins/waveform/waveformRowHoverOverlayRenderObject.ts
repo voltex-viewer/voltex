@@ -1,5 +1,6 @@
-import { hexToRgba, RenderMode, type RenderContext, type Signal, type PluginContext, type RenderObject, type Row, type RenderBounds, type MouseEvent as PluginMouseEvent, type Sample, SignalMetadata, formatValueForDisplay, signalShift } from '@voltex-viewer/plugin-api';
+import { hexToRgba, RenderMode, type RenderContext, type Signal, type PluginContext, type RenderObject, type Row, type RenderBounds, type MouseEvent as PluginMouseEvent, type Sample, SignalMetadata, formatValueForDisplay } from '@voltex-viewer/plugin-api';
 import { displayValue, lodLevel, NeighbourCache } from '@voltex-viewer/signal-utils';
+import { shiftedOffset } from './shiftedOffset';
 import { type WaveformConfig } from './waveformConfig';
 import type { SignalTooltipData, TooltipData } from './waveformTooltipRenderObject';
 import type { SignalBufferData } from './waveformRendererPlugin';
@@ -278,7 +279,7 @@ export class WaveformRowHoverOverlayRenderObject {
         const highlightBufferData = this.highlightBuffers.get(signal);
         if (highlightBufferData) {
             const { state } = context;
-            const leftTime = state.offset / state.pxPerSecond - signalShift(signal, state);
+            const leftTime = shiftedOffset(signal, state) / state.pxPerSecond;
             uploadSamples(gl, highlightBufferData, points, leftTime);
         }
     }
@@ -305,8 +306,9 @@ export class WaveformRowHoverOverlayRenderObject {
                 const highlightStartTime = sample.point.time;
         const highlightEndTime = sample.next?.time ?? highlightStartTime;
         
-        const highlightOrigStartX = highlightStartTime * state.pxPerSecond - state.offset;
-        const highlightOrigEndX = highlightEndTime * state.pxPerSecond - state.offset;
+        const offset = shiftedOffset(signal, state);
+        const highlightOrigStartX = highlightStartTime * state.pxPerSecond - offset;
+        const highlightOrigEndX = highlightEndTime * state.pxPerSecond - offset;
         
         const highlightSegment: ExpandedSegment = {
             startTime: highlightStartTime,
@@ -331,7 +333,6 @@ export class WaveformRowHoverOverlayRenderObject {
         const highlightColor = this.createHighlightColor(signalMetadata.color);
         
         this.expandedHighlightRenderer.renderHighlight(
-            context,
             bounds,
             highlightSegment,
             signal,

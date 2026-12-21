@@ -1,6 +1,7 @@
-import { hexToRgba, RenderMode, Row, type RenderContext, type RenderBounds, type RenderObject, type Signal, type WaveformState, SignalMetadata, formatValueForDisplay, signalShift } from "@voltex-viewer/plugin-api";
+import { hexToRgba, RenderMode, Row, type RenderContext, type RenderBounds, type RenderObject, type Signal, type WaveformState, SignalMetadata, formatValueForDisplay } from "@voltex-viewer/plugin-api";
 import { TypedVAO } from '@voltex-viewer/signal-utils';
 import { pointBytes, type BufferData } from './drawBuffers';
+import { shiftedOffset } from './shiftedOffset';
 import { WaveformConfig } from './waveformConfig';
 import { WaveformShaders, SharedUniforms, InstancedLineAttributes, BevelJoinAttributes, DotAttributes, BlockAttributes } from './waveformShaders';
 import {
@@ -57,12 +58,6 @@ export class WaveformRenderObject {
         });
     }
 
-    // Pixel offset with the per-signal shift folded in, so the existing
-    // `time * pxPerSecond - offset` mapping draws the signal at its real-time position.
-    private effectiveOffset(state: WaveformState): number {
-        return state.offset - signalShift(this.signal, state) * state.pxPerSecond;
-    }
-
     get expandedModeProgress(): number {
         return this.expandedController?.progress ?? 0;
     }
@@ -75,12 +70,12 @@ export class WaveformRenderObject {
 
     getExpandedSegmentForTime(time: number, state: WaveformState): ExpandedSegment | null {
         if (this.metadata.renderMode !== RenderMode.ExpandedEnum || !this.expandedController) return null;
-        return this.expandedController.getSegmentForTime(time, state.pxPerSecond, this.effectiveOffset(state));
+        return this.expandedController.getSegmentForTime(time, state.pxPerSecond, shiftedOffset(this.signal, state));
     }
 
     /** The time under a position, in the signal's own time. */
     getTimeForPosition(screenX: number, screenY: number, boundsHeight: number, state: WaveformState): number {
-        const offset = this.effectiveOffset(state);
+        const offset = shiftedOffset(this.signal, state);
         if (this.metadata.renderMode === RenderMode.ExpandedEnum && this.expandedController && this.expandedController.segments.length > 0) {
             return this.expandedController.getTimeForPosition(screenX, screenY, boundsHeight, state.pxPerSecond, offset);
         }
@@ -177,7 +172,7 @@ export class WaveformRenderObject {
     private sharedUniforms(state: WaveformState, bounds: RenderBounds): SharedUniforms {
         return {
             u_bounds: [bounds.width, bounds.height],
-            u_baseOffset: this.bufferData.base - this.effectiveOffset(state) / state.pxPerSecond,
+            u_baseOffset: this.bufferData.base - shiftedOffset(this.signal, state) / state.pxPerSecond,
             u_pxPerSecond: state.pxPerSecond,
             u_color: hexToRgba(this.metadata.color),
             u_nullValue: this.signal.null ?? 0,
@@ -196,7 +191,7 @@ export class WaveformRenderObject {
         const { render, state } = context;
         const { utils } = render;
 
-        const enumOffset = this.effectiveOffset(state);
+        const enumOffset = shiftedOffset(this.signal, state);
         const startTime = enumOffset / state.pxPerSecond;
         const endTime = (enumOffset + bounds.width) / state.pxPerSecond;
 
@@ -279,7 +274,7 @@ export class WaveformRenderObject {
         if (!this.expandedController) return false;
 
         const { needsRedraw } = this.expandedController.update(context, bounds);
-        this.expandedController.renderGeometry(context, bounds, this.metadata);
+        this.expandedController.renderGeometry(bounds, this.metadata);
 
         return needsRedraw;
     }

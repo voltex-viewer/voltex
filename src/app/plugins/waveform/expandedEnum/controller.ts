@@ -2,6 +2,7 @@ import type { RenderContext, RenderBounds, Signal, SignalMetadata } from '@volte
 import type { WaveformShaders } from '../waveformShaders';
 import type { WaveformConfig } from '../waveformConfig';
 import type { EnumRuns } from '../lod/enumRuns';
+import { shiftedOffset } from '../shiftedOffset';
 import {
     type ExpandedSegment,
     computeExpandedLayout,
@@ -53,8 +54,9 @@ export class ExpandedEnumController {
 
         const lastRun = this.runs.count - 1;
 
-        const startTime = state.offset / state.pxPerSecond;
-        const endTime = (state.offset + bounds.width) / state.pxPerSecond;
+        const offset = shiftedOffset(this.signal, state);
+        const startTime = offset / state.pxPerSecond;
+        const endTime = (offset + bounds.width) / state.pxPerSecond;
         const [visibleRunStart, visibleRunEnd] = this.runs.visibleRange(startTime, endTime);
 
         const maxTransitionsForExpansion = Math.floor(bounds.width / this.config.minExpandedWidth);
@@ -69,19 +71,19 @@ export class ExpandedEnumController {
             startRun,
             endRun,
             state.pxPerSecond,
-            state.offset,
+            offset,
             viewportCenterX,
             bounds.width,
             this.config.minExpandedWidth
         );
 
-        const centerTime = (viewportCenterX + state.offset) / state.pxPerSecond;
+        const centerTime = (viewportCenterX + offset) / state.pxPerSecond;
         const needsRedraw = this.animationState.tick(
             this.targetProgress,
             segments,
             centerTime,
             state.pxPerSecond,
-            state.offset,
+            offset,
             this.config.minExpandedWidth
         );
 
@@ -91,12 +93,10 @@ export class ExpandedEnumController {
     }
 
     renderGeometry(
-        context: RenderContext,
         bounds: RenderBounds,
         metadata: SignalMetadata
     ): void {
         this.geometryRenderer.render(
-            context,
             bounds,
             this.currentSegments,
             this.signal,
@@ -116,22 +116,6 @@ export class ExpandedEnumController {
             this.currentSegments,
             this.signal,
             metadata,
-            this.animationState.progress
-        );
-    }
-
-    renderHighlight(
-        context: RenderContext,
-        bounds: RenderBounds,
-        segment: ExpandedSegment,
-        highlightColor: string
-    ): void {
-        this.geometryRenderer.renderHighlight(
-            context,
-            bounds,
-            segment,
-            this.signal,
-            highlightColor,
             this.animationState.progress
         );
     }

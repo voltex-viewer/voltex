@@ -1,4 +1,4 @@
-import { hexToRgba, type RenderContext, type RenderBounds, type Signal, type SignalMetadata } from '@voltex-viewer/plugin-api';
+import { hexToRgba, type RenderBounds, type Signal, type SignalMetadata } from '@voltex-viewer/plugin-api';
 import type { WaveformShaders } from '../waveformShaders';
 import type { ExpandedSegment } from './layout';
 import {
@@ -22,7 +22,6 @@ export class ExpandedEnumGeometryRenderer {
     ) {}
 
     render(
-        context: RenderContext,
         bounds: RenderBounds,
         segments: ExpandedSegment[],
         signal: Signal,
@@ -32,7 +31,6 @@ export class ExpandedEnumGeometryRenderer {
         if (segments.length === 0) return;
 
         const { gl, shaders, resources } = this;
-        const { state } = context;
 
         if (!this.instanceBuffers) {
             this.instanceBuffers = createInstanceBuffers(gl, Math.max(64, segments.length));
@@ -43,7 +41,7 @@ export class ExpandedEnumGeometryRenderer {
             this.vao = resources.createVAO(shaders.expandedEnum, this.instanceBuffers.buffer);
         }
 
-        this.uploadInstanceData(segments, state.pxPerSecond, state.offset, progress);
+        this.uploadInstanceData(segments, progress);
 
         const topHeight = bounds.height * topHeightRatio;
         const trapezoidHeight = bounds.height * trapezoidHeightRatio;
@@ -69,7 +67,6 @@ export class ExpandedEnumGeometryRenderer {
     }
 
     renderHighlight(
-        context: RenderContext,
         bounds: RenderBounds,
         segment: ExpandedSegment,
         signal: Signal,
@@ -77,7 +74,6 @@ export class ExpandedEnumGeometryRenderer {
         progress: number
     ): void {
         const { gl, shaders, resources } = this;
-        const { state } = context;
 
         if (!this.instanceBuffers) {
             this.instanceBuffers = createInstanceBuffers(gl, 1);
@@ -87,7 +83,7 @@ export class ExpandedEnumGeometryRenderer {
             this.vao = resources.createVAO(shaders.expandedEnum, this.instanceBuffers.buffer);
         }
 
-        this.uploadInstanceData([segment], state.pxPerSecond, state.offset, progress);
+        this.uploadInstanceData([segment], progress);
 
         const topHeight = bounds.height * topHeightRatio;
         const trapezoidHeight = bounds.height * trapezoidHeightRatio;
@@ -114,8 +110,6 @@ export class ExpandedEnumGeometryRenderer {
     // We calculate the positions here because the shader's floats aren't precise enough
     private uploadInstanceData(
         segments: ExpandedSegment[],
-        pxPerSecond: number,
-        offset: number,
         progress: number
     ): void {
         const { gl, instanceBuffers } = this;
@@ -126,8 +120,8 @@ export class ExpandedEnumGeometryRenderer {
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
 
-            const topLeftX = seg.startTime * pxPerSecond - offset;
-            const topRightX = seg.endTime * pxPerSecond - offset;
+            const topLeftX = seg.originalStartX;
+            const topRightX = seg.originalEndX;
 
             const at = i * 5;
             data[at] = topLeftX;

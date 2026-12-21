@@ -1,9 +1,10 @@
-import { RenderMode, signalShift, type PluginContext, type RenderBounds, type RenderContext, type Row, type Signal } from '@voltex-viewer/plugin-api';
+import { RenderMode, type PluginContext, type RenderBounds, type RenderContext, type Row, type Signal } from '@voltex-viewer/plugin-api';
 import { waveformConfigSchema } from './waveformConfig';
 import { WaveformRenderObject } from './waveformRenderObject';
 import { WaveformRowHoverOverlayRenderObject } from './waveformRowHoverOverlayRenderObject';
 import { WaveformTooltipRenderObject } from './waveformTooltipRenderObject';
 import { WaveformShaders } from './waveformShaders';
+import { shiftedOffset } from './shiftedOffset';
 import { LodView } from './lod/lodView';
 import { EnumRuns } from './lod/enumRuns';
 import { compact, createBufferData, deleteBufferData, PieceCache, uploadRuns, type BufferData } from './drawBuffers';
@@ -96,7 +97,7 @@ export default (context: PluginContext): void => {
         const state = context.state;
         const view = bufferData.lod;
         const dpr = window.devicePixelRatio || 1;
-        const start = state.offset / state.pxPerSecond - signalShift(signal, state);
+        const start = shiftedOffset(signal, state) / state.pxPerSecond;
         const end = start + gl.canvas.width / dpr / state.pxPerSecond;
         const { changed, busy } = view.update(start, end, state.pxPerSecond * dpr, deadline);
         // The render mode can change at any time, so the same view is uploaded either way
@@ -309,8 +310,9 @@ function shouldUseExpandedMode(
     runs: EnumRuns,
 ): boolean {
     const { state } = context;
-    const startTime = state.offset / state.pxPerSecond;
-    const endTime = (state.offset + bounds.width) / state.pxPerSecond;
+    const offset = shiftedOffset(signal, state);
+    const startTime = offset / state.pxPerSecond;
+    const endTime = (offset + bounds.width) / state.pxPerSecond;
 
     const maxTransitionsForExpansion = Math.floor(bounds.width / minExpandedWidth);
     const maxTransitionsHysteresis = 5;

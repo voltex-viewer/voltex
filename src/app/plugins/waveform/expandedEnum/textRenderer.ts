@@ -14,8 +14,7 @@ export class ExpandedEnumTextRenderer {
     ): void {
         if (segments.length === 0) return;
 
-        const { render, state } = context;
-        const { utils } = render;
+        const { utils } = context.render;
 
         const topHeight = bounds.height * topHeightRatio;
         const trapezoidHeight = bounds.height * trapezoidHeightRatio;
@@ -27,7 +26,7 @@ export class ExpandedEnumTextRenderer {
         const baselineMetrics = utils.measureText('Ag');
         const y = bottomY + (bottomHeight - baselineMetrics.renderHeight) / 2;
 
-        const textBoundaryX = this.computeTextBoundaries(segments, state.pxPerSecond, state.offset, progress);
+        const textBoundaryX = this.computeTextBoundaries(segments, progress);
 
         for (let segIndex = 0; segIndex < segments.length; segIndex++) {
             const seg = segments[segIndex];
@@ -53,19 +52,17 @@ export class ExpandedEnumTextRenderer {
 
     private computeTextBoundaries(
         segments: ExpandedSegment[],
-        pxPerSecond: number,
-        offset: number,
         progress: number
     ): number[] {
         const textBoundaryX: number[] = [];
 
         for (const seg of segments) {
-            const topX = seg.startTime * pxPerSecond - offset;
+            const topX = seg.originalStartX;
             textBoundaryX.push(topX + (seg.renderStartX - topX) * progress);
         }
 
         const lastSeg = segments[segments.length - 1];
-        const lastTopX = lastSeg.endTime * pxPerSecond - offset;
+        const lastTopX = lastSeg.originalEndX;
         textBoundaryX.push(lastTopX + (lastSeg.renderEndX - lastTopX) * progress);
 
         return textBoundaryX;
