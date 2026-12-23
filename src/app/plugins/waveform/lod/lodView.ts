@@ -24,6 +24,9 @@ export interface Piece {
 
 const maxFinerLevels = 3;
 const maxLoading = 8;
+// Tiles are numbered from time 0, so the numbers get very large for small tiles at late times. Above 2^53, adding 1 to a
+// number can leave it unchanged, so a loop over the tiles would never end. This leaves room for the finer levels too.
+const maxTileIndex = Math.pow(2, 50);
 
 export class LodView {
     private shownPieces: Piece[] = [];
@@ -67,7 +70,9 @@ export class LodView {
 
     update(start: number, end: number, pxPerSecond: number, deadline: number): { changed: boolean; busy: boolean } {
         const signal = this.signal;
-        const level = lodLevel(pxPerSecond);
+        const furthest = Math.max(Math.abs(start), Math.abs(end));
+        const minLevel = Math.ceil(Math.log2(furthest / tileDuration(0) / maxTileIndex));
+        const level = Math.max(lodLevel(pxPerSecond), minLevel);
         const duration = tileDuration(level);
         const [dataStart, dataEnd] = signal.timeRange;
 
