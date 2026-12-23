@@ -84,6 +84,7 @@ export interface Row {
 export interface SignalSource<S extends SignalBackend = Signal> {
     name: string[];
     signal(): Promise<S>;
+    onRemoved?(): void;
 }
 
 export interface RowsChangedEvent {

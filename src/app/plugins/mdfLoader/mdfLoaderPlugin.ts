@@ -17,6 +17,7 @@ export default (context: PluginContext): void => {
         valuesSequence: AnySequence;
     }>();
     const pendingSignals = new Map<number, PromiseWithResolvers<SignalStarted>>();
+    let pendingUnloads: number[] = [];
     let loadingOverlay: RenderObject | null = null;
     let loadingOverlayObj: ReturnType<typeof loadingOverlayRenderObject> | null = null;
     // @ts-expect-error - import.meta.url is provided by Vite
@@ -95,6 +96,17 @@ export default (context: PluginContext): void => {
         return pending.promise;
     }
 
+    function unloadSignal(signalId: number): void {
+        pendingUnloads.push(signalId);
+        if (pendingUnloads.length > 1) {
+            return;
+        }
+        queueMicrotask(() => {
+            worker!.postMessage({ type: 'unloadSignals', signalIds: pendingUnloads } satisfies WorkerMessage);
+            pendingUnloads = [];
+        });
+    }
+
     context.registerFileOpenHandler({
         extensions: ['.mf4', '.mdf'],
         description: 'MDF/MF4 Measurement Files',
@@ -134,6 +146,7 @@ export default (context: PluginContext): void => {
                 
                 const sources: SignalSource<SignalBackend>[] = response.signals.map((metadata, index) => ({
                     name: metadata.name,
+                    onRemoved: () => unloadSignal(metadata.signalId),
                     signal: async () => {
                         // Wait for the initial response with buffers
                         const startResponse = await startSignal(metadata.signalId);

@@ -136,6 +136,10 @@ export default (context: PluginContext): void => {
     });
 
     context.onRowsChanged((event) => {
+        if (hoveredRow && event.removed.includes(hoveredRow)) {
+            hoveredRow = undefined;
+        }
+
         for (const cursor of cursors) {
             cursor.addRowRenderObjects(event.added);
         }

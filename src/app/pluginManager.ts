@@ -46,8 +46,8 @@ interface PluginData {
     sidebarEntryInstances: SidebarEntryImpl[];
     renderObjects: PluginRenderObjects;
     signalSources: SignalSource[];
-    rowProxyCache: Map<RowImpl, Row>; // Cache proxy rows to maintain identity
-    proxyToActualRowMap: Map<Row, RowImpl>; // Map proxy rows back to actual rows
+    rowProxyCache: WeakMap<RowImpl, Row>; // Cache proxy rows to maintain identity
+    proxyToActualRowMap: WeakMap<Row, RowImpl>; // Map proxy rows back to actual rows
     fileExtensionHandlers: FileOpenHandler[];
     fileSaveHandlers: FileSaveHandler[];
 }
@@ -76,6 +76,10 @@ export class PluginManager {
         });
 
         signalSources.changed((event) => {
+            const removed = new Set(event.removed);
+            for (const data of this.pluginData.values()) {
+                data.signalSources = data.signalSources.filter(source => !removed.has(source));
+            }
             for (const plugin of this.plugins) {
                 this.notifySignalsChanged(plugin, event);
             }
@@ -222,8 +226,8 @@ export class PluginManager {
             sidebarEntryInstances: [],
             renderObjects,
             signalSources: [],
-            rowProxyCache: new Map(),
-            proxyToActualRowMap: new Map(),
+            rowProxyCache: new WeakMap(),
+            proxyToActualRowMap: new WeakMap(),
             fileExtensionHandlers: [],
             fileSaveHandlers: [],
         });
@@ -398,25 +402,12 @@ export class PluginManager {
             add: (signals: SignalSource[]) => {
                 const data = pluginData.get(plugin);
                 if (data) {
-                    bigPush(data.signalSources, signals);
+                    bigPush(data.signalSources, signalSources.wrap(signals));
                 }
                 
                 signalSources.add(signals);
             },
             remove: (signals: SignalSource[]) => {
-                const data = pluginData.get(plugin);
-                if (data) {
-                    for (const signal of signals) {
-                        const index = data.signalSources.findIndex((s: SignalSource) => 
-                            s.name.length === signal.name.length && 
-                            s.name.every((part: string, i: number) => part === signal.name[i])
-                        );
-                        if (index !== -1) {
-                            data.signalSources.splice(index, 1);
-                        }
-                    }
-                }
-                
                 signalSources.remove(signals);
             }
         };

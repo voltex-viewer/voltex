@@ -14,6 +14,9 @@ export type WorkerMessage = {
 } | {
     type: 'loadSignal';
     signalId: number;
+} | {
+    type: 'unloadSignals';
+    signalIds: number[];
 }
 
 export type WorkerResponse = {

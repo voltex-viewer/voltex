@@ -37,27 +37,24 @@ export class SignalSourceManagerImpl implements SignalSourceManager {
     remove(signals: SignalSource<SignalBackend>[]): void {
         if (signals.length === 0) return;
         
-        const removedSignals: SignalSource[] = [];
-        
-        for (const signal of signals) {
-            const index = this.internalAvailable.findIndex(s => 
-                s.name.length === signal.name.length && 
-                s.name.every((part, i) => part === signal.name[i])
-            );
-            
-            if (index !== -1) {
-                const removed = this.internalAvailable.splice(index, 1)[0];
-                removedSignals.push(removed);
-            }
-        }
+        const removing = new Set(this.wrap(signals));
+        const removedSignals = this.internalAvailable.filter(signal => removing.has(signal));
         
         if (removedSignals.length > 0) {
+            this.internalAvailable = this.internalAvailable.filter(signal => !removing.has(signal));
             const event: SignalsAvailableChangedEvent = {
                 added: [],
                 removed: removedSignals
             };
             
             this.notifyCallbacks(event);
+            for (const source of removedSignals) {
+                try {
+                    source.onRemoved?.();
+                } catch (error) {
+                    console.error(`Error in onRemoved of signal source ${source.name.join('|')}:`, error);
+                }
+            }
         }
     }
 

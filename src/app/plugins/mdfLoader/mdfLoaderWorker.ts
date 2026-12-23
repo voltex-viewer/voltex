@@ -43,7 +43,7 @@ function estimateWorstCaseGroupMemoryBytes(dataGroup: MdfDataGroup): number {
 }
 
 const signalDataMap: Map<number, LoadedSignalData> = new Map();
-const channelCache = new Map<MdfChannel, { buffer: SharedBuffer; loading: Promise<void> | null }>();
+const channelCache = new WeakMap<MdfChannel, { buffer: SharedBuffer; loading: Promise<void> | null }>();
 const pendingBatches = new Map<MdfDataGroup, { buffers: Map<MdfChannel, SharedBuffer>; loading: Promise<void> }>();
 const activeProgressCallbacks = new Map<number, () => void>();
 let signalId = 0;
@@ -299,6 +299,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
                 error: error instanceof Error ? error.message : String(error),
             };
             self.postMessage(response);
+        }
+    } else if (message.type === 'unloadSignals') {
+        for (const signalId of message.signalIds) {
+            signalDataMap.delete(signalId);
         }
     }
 });
