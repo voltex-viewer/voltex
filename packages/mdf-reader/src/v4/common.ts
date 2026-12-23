@@ -40,21 +40,51 @@ export interface GenericBlock extends GenericBlockHeader {
     links: Link<unknown>[];
 }
 
-export async function readBlockHeader<T>(link: Link<T>, reader: BufferedFileReader, expectedType?: string | string[]): Promise<GenericBlockHeader> {
-    const offset = Number(getLink(link));
-    
-    const buffer = await reader.readBytes(offset, 24);
-    const type = String.fromCharCode(...new Uint8Array(buffer, 0, 4));
-    if (typeof expectedType !== "undefined" && ((!Array.isArray(expectedType) && type !== expectedType) || (Array.isArray(expectedType) && !expectedType.includes(type)))) {
+function parseBlockHeader(view: DataView<ArrayBuffer>, expectedType?: string | string[]): GenericBlockHeader {
+    const type = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+    if (expectedType !== undefined && (Array.isArray(expectedType) ? !expectedType.includes(type) : type !== expectedType)) {
         throw new Error(`Invalid block tag: "${type}"`);
     }
-    const view = new DataView(buffer);
-    const len = view.getBigUint64(8, true);
     return {
         type,
-        length: len,
+        length: view.getBigUint64(8, true),
         linkCount: view.getBigUint64(16, true),
     };
+}
+
+function parseBlock(header: GenericBlockHeader, payload: DataView<ArrayBuffer>): GenericBlock {
+    const links: Link<unknown>[] = [];
+    const linkBytes = Number(header.linkCount) * 8;
+    for (let offset = 0; offset < linkBytes; offset += 8) {
+        links.push(newLink(payload.getBigUint64(offset, true)));
+    }
+    return {
+        type: header.type,
+        length: header.length,
+        linkCount: header.linkCount,
+        buffer: new DataView(payload.buffer, payload.byteOffset + linkBytes, payload.byteLength - linkBytes),
+        links,
+    };
+}
+
+/** Returns null for a null link, or undefined if the block isn't in memory. The block's buffer is a view of the reader's cache. */
+export function peekBlock<T>(link: Link<T>, reader: BufferedFileReader, expectedType?: string | string[]): GenericBlock | null | undefined {
+    const fileOffset = Number(getLink(link));
+    if (fileOffset === 0) {
+        return null;
+    }
+    const headerView = reader.peek(fileOffset, 24);
+    if (!headerView) {
+        return undefined;
+    }
+    const header = parseBlockHeader(headerView, expectedType);
+    const payload = reader.peek(fileOffset + 24, Number(header.length) - 24);
+    return payload && parseBlock(header, payload);
+}
+
+export async function readBlockHeader<T>(link: Link<T>, reader: BufferedFileReader, expectedType?: string | string[]): Promise<GenericBlockHeader> {
+    const offset = Number(getLink(link));
+    return parseBlockHeader(new DataView(await reader.readBytes(offset, 24)), expectedType);
 }
 
 export async function readBlock<T>(link: NonNullLink<T>, reader: BufferedFileReader, expectedType?: string | string[]): Promise<GenericBlock>;
@@ -67,17 +97,5 @@ export async function readBlock<T>(link: Link<T> | NonNullLink<T>, reader: Buffe
     const header = await readBlockHeader(link, reader, expectedType);
     
     const payload = await reader.readBytes(fileOffset + 24, Number(header.length) - 24);
-
-    const links: Link<unknown>[] = [];
-    let offset = 0;
-    const view = new DataView(payload);
-    for (offset = 0; offset < Number(header.linkCount) * 8; offset += 8) {
-        links.push(newLink(view.getBigUint64(offset, true)));
-    }
-    
-    return {
-        ...header,
-        buffer: new DataView(payload, offset),
-        links,
-    };
+    return parseBlock(header, new DataView(payload));
 }

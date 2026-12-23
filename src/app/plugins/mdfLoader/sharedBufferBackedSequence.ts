@@ -9,6 +9,7 @@ export class SharedBufferBackedSequence<T extends TypedArray> implements Sequenc
     private _length: number = 0;
     private _min: number = Infinity;
     private _max: number = -Infinity;
+    private minMaxLength: number = 0;
     private conversion?: (value: ArrayValue<T>) => number | string;
     private arrayConstructor: TypedArrayConstructor;
     private toNumber: (value: ArrayValue<T>) => number;
@@ -42,30 +43,28 @@ export class SharedBufferBackedSequence<T extends TypedArray> implements Sequenc
     updateBuffer(newBuffer: SharedArrayBuffer, newLength: number): void {
         // TypeScript has trouble with union-typed constructors, but this is safe at runtime
         this.array = new (this.arrayConstructor as unknown as { new(buffer: SharedArrayBuffer): T })(newBuffer);
-        for (let i = this._length; i < newLength; i++) {
-            const value = this.valueAt(i);
-            if (value < this._min) this._min = value;
-            if (value > this._max) this._max = value;
-        }
         this._length = newLength;
     }
 
     updateLength(newLength: number): void {
-        const oldLength = this._length;
         this._length = newLength;
-        
-        for (let i = oldLength; i < newLength; i++) {
-            const value = this.valueAt(i);
+    }
+
+    private scan(): void {
+        for (; this.minMaxLength < this._length; this.minMaxLength++) {
+            const value = this.valueAt(this.minMaxLength);
             if (value < this._min) this._min = value;
             if (value > this._max) this._max = value;
         }
     }
 
     get min(): number {
+        this.scan();
         return this._min === Infinity ? 0 : this._min;
     }
 
     get max(): number {
+        this.scan();
         return this._max === -Infinity ? 0 : this._max;
     }
 

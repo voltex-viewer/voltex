@@ -1,5 +1,5 @@
-import { Link, readBlock, MaybeLinked, GenericBlock, isNonNullLink, NonNullLink } from './common';
-import { DataTableBlock, deserializeDataTableBlock, readDataTableBlock, resolveDataTableOffset } from './dataTableBlock';
+import { Link, getLink, readBlock, readBlockHeader, MaybeLinked, GenericBlock, isNonNullLink, NonNullLink } from './common';
+import { DataTableBlock, readDataTableBlock, resolveDataTableOffset } from './dataTableBlock';
 import { DataListBlock, iterateDataListBlocks, resolveDataListOffset } from './dataListBlock';
 import { ChannelGroupBlock, resolveChannelGroupOffset } from './channelGroupBlock';
 import { SerializeContext, type SerializeWriteFunction } from './serializer';
@@ -64,34 +64,47 @@ export function resolveDataGroupOffset(context: SerializeContext, block: DataGro
         });
 }
 
+// Uncompressed blocks can be as large as the file, so they are read in parts
+const maxPartSize = 4 * 1024 * 1024;
+
+async function* readDataParts(link: Link<DataTableBlock>, reader: BufferedFileReader): AsyncIterableIterator<DataView<ArrayBuffer>> {
+    if (!isNonNullLink(link)) {
+        return;
+    }
+    const header = await readBlockHeader(link, reader, ["##DT", "##DZ"]);
+    if (header.type === "##DZ") {
+        yield (await readDataTableBlock(link, reader)).data;
+        return;
+    }
+    const start = Number(getLink(link)) + 24;
+    const end = Math.min(start + Number(header.length) - 24, reader.file.size);
+    for (let offset = start; offset < end; offset += maxPartSize) {
+        yield new DataView(await reader.readBytes(offset, Math.min(maxPartSize, end - offset)));
+    }
+}
+
 export async function getDataBlocks(dataGroup: DataGroupBlock, reader: BufferedFileReader): Promise<AsyncIterableIterator<DataView<ArrayBuffer>>> {
     return (async function* () {
-        let link = dataGroup.data;
-        let block = await readBlock(link, reader, ["##DT", "##DZ", "##DL", "##HL"]);
-        if (block === null) {
+        let link = dataGroup.data as Link<unknown>;
+        if (!isNonNullLink(link)) {
             return;
         }
-        if (block.type === "##HL") {
-            link = deserializeHeaderListBlock(block).dataList;
-            block = await readBlock(link, reader, ["##DT", "##DZ", "##DL"]);
-            if (block === null) {
+        let { type } = await readBlockHeader(link, reader, ["##DT", "##DZ", "##DL", "##HL"]);
+        if (type === "##HL") {
+            link = deserializeHeaderListBlock(await readBlock(link as NonNullLink<unknown>, reader)).dataList;
+            if (!isNonNullLink(link)) {
                 return;
             }
+            ({ type } = await readBlockHeader(link, reader, ["##DT", "##DZ", "##DL"]));
         }
-        if (block.type === "##DT" || block.type === "##DZ") {
-            yield (await deserializeDataTableBlock(block)).data;
-        } else if (block.type === "##DL") {
-            for await (const list of iterateDataListBlocks(link, reader)) {
+        if (type === "##DL") {
+            for await (const list of iterateDataListBlocks(link as Link<DataListBlock>, reader)) {
                 for (const item of list.data) {
-                    const block = await readDataTableBlock(item, reader);
-                    if (block === null) {
-                        continue;
-                    }
-                    yield block.data;
+                    yield* readDataParts(item, reader);
                 }
             }
         } else {
-            throw new Error(`Invalid block type: "${block.type}"`);
+            yield* readDataParts(link as Link<DataTableBlock>, reader);
         }
     })();
 }

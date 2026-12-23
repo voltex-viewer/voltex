@@ -19,6 +19,7 @@ type SharedBuffer = SharedBufferFloat64Sequence | SharedBufferBigInt64Sequence |
 interface LoadedSignalData {
     mdfFile: MdfFile;
     dataGroup: MdfDataGroup;
+    channelGroup: MdfChannelGroup;
     channel: MdfChannel;
     timeChannel: MdfChannel | undefined;
 }
@@ -41,30 +42,91 @@ function estimateWorstCaseGroupMemoryBytes(dataGroup: MdfDataGroup): number {
     return total;
 }
 
-interface PendingBatch {
-    channels: Map<MdfChannel, SharedBuffer>;
-    promise: Promise<void>;
-    resolve: () => void;
-    reject: (err: unknown) => void;
-}
-
 const signalDataMap: Map<number, LoadedSignalData> = new Map();
 const channelCache = new Map<MdfChannel, { buffer: SharedBuffer; loading: Promise<void> | null }>();
-const groupPendingBatch = new Map<MdfDataGroup, PendingBatch>();
+const pendingBatches = new Map<MdfDataGroup, { buffers: Map<MdfChannel, SharedBuffer>; loading: Promise<void> }>();
 const activeProgressCallbacks = new Map<number, () => void>();
 let signalId = 0;
 
-function createSharedBuffer(numberType: NumberType): SharedBuffer {
+function createSharedBuffer(numberType: NumberType, capacity?: number): SharedBuffer {
     switch (numberType) {
-        case NumberType.BigInt64: return new SharedBufferBigInt64Sequence();
-        case NumberType.BigUint64: return new SharedBufferBigUint64Sequence();
-        default: return new SharedBufferFloat64Sequence();
+        case NumberType.BigInt64: return new SharedBufferBigInt64Sequence(capacity);
+        case NumberType.BigUint64: return new SharedBufferBigUint64Sequence(capacity);
+        default: return new SharedBufferFloat64Sequence(capacity);
     }
 }
 
+// Blocks can be small, so rate limit progress updates
+const progressIntervalMs = 50;
+let lastProgressAt = -Infinity;
+
 const dispatchProgress = () => {
+    const now = performance.now();
+    if (now - lastProgressAt < progressIntervalMs) {
+        return;
+    }
+    lastProgressAt = now;
     for (const cb of activeProgressCallbacks.values()) cb();
 };
+
+async function readBatch(mdfFile: MdfFile, dataGroup: MdfDataGroup, buffers: Map<MdfChannel, SharedBuffer>): Promise<void> {
+    // Defer the read so concurrent loadSignal messages for the same group
+    // can register their channels before the scan starts.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    pendingBatches.delete(dataGroup);
+    try {
+        await mdfFile.read(Array.from(buffers, ([channel, buffer]) => ({ channel, buffer })), { onProgress: dispatchProgress });
+        for (const [channel, buffer] of buffers) {
+            channelCache.set(channel, { buffer, loading: null });
+        }
+    } catch (error) {
+        for (const channel of buffers.keys()) {
+            channelCache.delete(channel);
+        }
+        throw error;
+    }
+}
+
+function startLoading({ mdfFile, dataGroup, channelGroup, channel, timeChannel }: LoadedSignalData): void {
+    // For small groups load everything at once; for large groups load only the
+    // requested signal and its time channel to avoid OOM.
+    const loadGroup = estimateWorstCaseGroupMemoryBytes(dataGroup) < groupLoadThresholdBytes;
+    const channels: MdfChannel[] = loadGroup
+        ? dataGroup.channelGroups.flatMap(cg => cg.channels)
+        : [channel, ...(timeChannel ? [timeChannel] : [])];
+
+    // Allocate the full size up front, because growing a buffer needs memory for the old and new copies at once
+    const capacity = loadGroup ? undefined : channelGroup.rowCount || undefined;
+    // Allocate every buffer before caching any, in case there isn't enough memory
+    const newBuffers = channels
+        .filter(ch => !channelCache.has(ch))
+        .map(ch => ({ ch, buffer: createSharedBuffer(ch.numberType, capacity) }));
+
+    let batch = pendingBatches.get(dataGroup);
+    if (!batch) {
+        const buffers = new Map<MdfChannel, SharedBuffer>();
+        batch = { buffers, loading: readBatch(mdfFile, dataGroup, buffers) };
+        pendingBatches.set(dataGroup, batch);
+    }
+    for (const { ch, buffer } of newBuffers) {
+        batch.buffers.set(ch, buffer);
+        channelCache.set(ch, { buffer, loading: batch.loading });
+    }
+}
+
+function getOrLoadBuffers(signal: LoadedSignalData): { values: SharedBuffer; time: SharedBuffer | undefined; loading: Promise<unknown> | null } {
+    const { channel, timeChannel } = signal;
+    if (!channelCache.has(channel) || (timeChannel && !channelCache.has(timeChannel))) {
+        startLoading(signal);
+    }
+    const values = channelCache.get(channel)!;
+    const time = timeChannel && channelCache.get(timeChannel)!;
+    return {
+        values: values.buffer,
+        time: time?.buffer,
+        loading: values.loading || time?.loading ? Promise.all([values.loading, time?.loading]) : null,
+    };
+}
 
 self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
     const message = event.data;
@@ -129,6 +191,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
                 signalDataMap.set(signalId, {
                     mdfFile,
                     dataGroup: c.dataGroup,
+                    channelGroup: c.channelGroup,
                     channel: c.channel,
                     timeChannel: c.timeChannel,
                 });
@@ -168,7 +231,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
                 throw new Error(`Signal ${message.signalId} not found`);
             }
 
-            const { mdfFile, dataGroup, channel, timeChannel } = signalData;
+            const { mdfFile, channel, timeChannel } = signalData;
 
             const [valuesConversion, timeConversion, timeUnit, valueUnit] = await Promise.all([
                 channel.getConversion(),
@@ -177,70 +240,19 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
                 channel.getUnit(),
             ]);
 
-            let cached = channelCache.get(channel);
-            const cacheHit = cached != null;
+            const cacheHit = channelCache.has(channel);
+            const { values, time, loading } = getOrLoadBuffers(signalData);
+            const sampleCount = () => Math.min(time?.length() ?? values.length(), values.length());
 
-            if (!cached) {
-                const estimatedBytes = estimateWorstCaseGroupMemoryBytes(dataGroup);
-
-                // For small groups load everything at once; for large groups load only the
-                // requested signal and its time channel to avoid OOM.
-                const channelsToLoad: MdfChannel[] = estimatedBytes <= groupLoadThresholdBytes
-                    ? dataGroup.channelGroups.flatMap(cg => cg.channels)
-                    : [channel, ...(timeChannel ? [timeChannel] : [])];
-
-                let pending = groupPendingBatch.get(dataGroup);
-                if (!pending) {
-                    let resolve!: () => void;
-                    let reject!: (err: unknown) => void;
-                    const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
-                    pending = { channels: new Map(), promise, resolve, reject };
-                    groupPendingBatch.set(dataGroup, pending);
-
-                    // Defer the read so concurrent loadSignal messages for the same group
-                    // can register their channels before the scan starts.
-                    setTimeout(async () => {
-                        groupPendingBatch.delete(dataGroup);
-                        const batch = pending!;
-                        const batchRequests = Array.from(batch.channels.entries())
-                            .map(([ch, buf]) => ({ channel: ch, buffer: buf }));
-                        try {
-                            await mdfFile.read(batchRequests, { onProgress: dispatchProgress });
-                            for (const { channel: ch } of batchRequests) {
-                                const entry = channelCache.get(ch);
-                                if (entry) entry.loading = null;
-                            }
-                            batch.resolve();
-                        } catch (err) {
-                            for (const { channel: ch } of batchRequests) {
-                                channelCache.delete(ch);
-                            }
-                            batch.reject(err);
-                        }
-                    }, 0);
-                }
-
-                for (const ch of channelsToLoad) {
-                    if (!channelCache.has(ch)) {
-                        const buffer = createSharedBuffer(ch.numberType);
-                        channelCache.set(ch, { buffer, loading: pending.promise });
-                        pending.channels.set(ch, buffer);
-                    }
-                }
-
-                cached = channelCache.get(channel)!;
-            }
-
-            const valuesSeq = cached.buffer;
-            const timeSeq = timeChannel ? channelCache.get(timeChannel)?.buffer : undefined;
-            const loading = cached.loading;
-
+            let sentTimeBuffer = time?.getBuffer();
+            let sentValuesBuffer = values.getBuffer();
+            let sentLength = sampleCount();
             const startResponse: WorkerResponse = {
                 type: 'signalLoadingStarted',
                 signalId: message.signalId,
-                timeBuffer: timeSeq?.getBuffer() ?? new SharedArrayBuffer(0),
-                valuesBuffer: valuesSeq.getBuffer(),
-                length: Math.min(timeSeq?.length() ?? valuesSeq.length(), valuesSeq.length()),
+                timeBuffer: sentTimeBuffer ?? new SharedArrayBuffer(0),
+                valuesBuffer: sentValuesBuffer,
+                length: sentLength,
                 timeConversion,
                 valuesConversion,
                 timeUnit,
@@ -249,55 +261,38 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
             };
             self.postMessage(startResponse);
 
-            if (loading) {
-                let prevTimeBuffer = timeSeq?.getBuffer();
-                let prevValuesBuffer = valuesSeq.getBuffer();
-                let prevLength = Math.min(timeSeq?.length() ?? valuesSeq.length(), valuesSeq.length());
-
-                const progressListener = () => {
-                    const currentTimeBuffer = timeSeq?.getBuffer();
-                    const currentValuesBuffer = valuesSeq.getBuffer();
-                    const currentLength = Math.min(timeSeq?.length() ?? valuesSeq.length(), valuesSeq.length());
-
-                    if (currentLength !== prevLength || currentTimeBuffer !== prevTimeBuffer || currentValuesBuffer !== prevValuesBuffer) {
-                        const progressResponse: WorkerResponse = {
-                            type: 'signalLoadingProgress',
-                            signalId: message.signalId,
-                            ...(currentTimeBuffer !== prevTimeBuffer && currentTimeBuffer && { timeBuffer: currentTimeBuffer }),
-                            ...(currentValuesBuffer !== prevValuesBuffer && { valuesBuffer: currentValuesBuffer }),
-                            length: currentLength
-                        };
-
-                        prevTimeBuffer = currentTimeBuffer;
-                        prevValuesBuffer = currentValuesBuffer;
-                        prevLength = currentLength;
-
-                        self.postMessage(progressResponse);
-                    }
+            const postSamples = (type: 'signalLoadingProgress' | 'signalLoadingComplete') => {
+                const timeBuffer = time?.getBuffer();
+                const valuesBuffer = values.getBuffer();
+                const response: WorkerResponse = {
+                    type,
+                    signalId: message.signalId,
+                    ...(timeBuffer && timeBuffer !== sentTimeBuffer && { timeBuffer }),
+                    ...(valuesBuffer !== sentValuesBuffer && { valuesBuffer }),
+                    length: sampleCount(),
                 };
-
-                activeProgressCallbacks.set(message.signalId, progressListener);
-                await loading;
-                activeProgressCallbacks.delete(message.signalId);
-            }
-
-            const sampleCount = valuesSeq.length();
-            const duration = performance.now() - start;
-            console.log(`Loaded signal "${channel.name}" from ${mdfFile.filename}: ${sampleCount.toLocaleString()} samples, ${duration.toFixed(1)} ms${cacheHit ? ' (cached)' : ''}`);
-
-            const finalTimeBuffer = timeSeq?.getBuffer() ?? new SharedArrayBuffer(0);
-            const finalValuesBuffer = valuesSeq.getBuffer();
-            const finalLength = Math.min(timeSeq?.length() ?? valuesSeq.length(), valuesSeq.length());
-
-            const completeResponse: WorkerResponse = {
-                type: 'signalLoadingComplete',
-                signalId: message.signalId,
-                timeBuffer: finalTimeBuffer,
-                valuesBuffer: finalValuesBuffer,
-                length: finalLength
+                sentTimeBuffer = timeBuffer;
+                sentValuesBuffer = valuesBuffer;
+                sentLength = response.length;
+                self.postMessage(response);
             };
 
-            self.postMessage(completeResponse);
+            if (loading) {
+                activeProgressCallbacks.set(message.signalId, () => {
+                    if (sampleCount() !== sentLength) {
+                        postSamples('signalLoadingProgress');
+                    }
+                });
+                try {
+                    await loading;
+                } finally {
+                    activeProgressCallbacks.delete(message.signalId);
+                }
+            }
+
+            const duration = performance.now() - start;
+            console.log(`Loaded signal "${channel.name}" from ${mdfFile.filename}: ${values.length().toLocaleString()} samples, ${duration.toFixed(1)} ms${cacheHit ? ' (cached)' : ''}`);
+            postSamples('signalLoadingComplete');
         } catch (error) {
             const response: WorkerResponse = {
                 type: 'error',

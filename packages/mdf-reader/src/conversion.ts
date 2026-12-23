@@ -23,8 +23,6 @@ export function deserializeConversion(data: SerializableConversionData): undefin
     const contextKeys = Object.keys(context);
     const contextValues = Object.values(context);
     
-    const fn = new Function('value', ...contextKeys, fnBody);
-    const boundFn = (value: number) => fn(value, ...contextValues);
-
-    return boundFn as (value: number) => number | string;
+    const bind = new Function(...contextKeys, `return function(value) { ${fnBody} }`);
+    return bind(...contextValues) as (value: number) => number | string;
 }

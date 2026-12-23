@@ -37,13 +37,7 @@ export type WorkerResponse = {
     valueUnit: string | null;
     renderMode: RenderMode;
 } | {
-    type: 'signalLoadingProgress';
-    signalId: number;
-    timeBuffer?: SharedArrayBuffer;
-    valuesBuffer?: SharedArrayBuffer;
-    length: number;
-} | {
-    type: 'signalLoadingComplete';
+    type: 'signalLoadingProgress' | 'signalLoadingComplete';
     signalId: number;
     timeBuffer?: SharedArrayBuffer;
     valuesBuffer?: SharedArrayBuffer;

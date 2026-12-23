@@ -61,6 +61,9 @@ export function decodeLz4Frames(input: Uint8Array, size: number): Uint8Array {
     return out;
 }
 
+// For short copies, a loop is faster than calling set or copyWithin
+const maxShortCopy = 32;
+
 function decodeBlock(input: Uint8Array, start: number, end: number, out: Uint8Array, at: number): number {
     let i = start;
     let o = at;
@@ -72,9 +75,15 @@ function decodeBlock(input: Uint8Array, start: number, end: number, out: Uint8Ar
             do { b = input[i++]; literals += b; } while (b === 255);
         }
         if (o + literals > out.length || i + literals > end) throw new Error('Bad LZ4 block');
-        out.set(input.subarray(i, i + literals), o);
-        i += literals;
-        o += literals;
+        if (literals <= maxShortCopy) {
+            for (const literalsEnd = i + literals; i < literalsEnd;) {
+                out[o++] = input[i++];
+            }
+        } else {
+            out.set(input.subarray(i, i + literals), o);
+            i += literals;
+            o += literals;
+        }
         if (i >= end) break;
         const offset = input[i] | (input[i + 1] << 8);
         i += 2;
@@ -85,12 +94,18 @@ function decodeBlock(input: Uint8Array, start: number, end: number, out: Uint8Ar
         }
         if (offset === 0 || offset > o || o + match > out.length) throw new Error('Bad LZ4 match');
         let from = o - offset;
-        if (offset >= match) {
-            out.copyWithin(o, from, from + match);
-            o += match;
+        const matchEnd = o + match;
+        if (match <= maxShortCopy) {
+            while (o < matchEnd) {
+                out[o++] = out[from++];
+            }
         } else {
-            // Overlapping: a byte at a time
-            for (let k = 0; k < match; k++) out[o++] = out[from++];
+            // The match overlaps the bytes being written, so only copy the ones that are already there
+            while (o < matchEnd) {
+                const length = Math.min(o - from, matchEnd - o);
+                out.copyWithin(o, from, from + length);
+                o += length;
+            }
         }
     }
     return o;

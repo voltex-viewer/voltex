@@ -1,5 +1,5 @@
 import { BufferedFileReader } from './bufferedFileReader';
-import { ChannelType, DataType, NumberType, AbstractChannel, AbstractDataGroup, AbstractGroup, DataGroupLoader, getNumberType } from './decoder';
+import { ChannelType, DataType, NumberType, AbstractChannel, AbstractDataGroup, AbstractGroup, getNumberType, readRecords } from './decoder';
 import { SerializableConversionData } from './conversion';
 import * as v3 from './v3';
 import * as v4 from './v4';
@@ -278,20 +278,28 @@ class MdfFileImpl implements MdfFile {
         let totalSignalCount = 0;
         let lastProgressUpdate = 0;
 
+        // Awaiting every block is slow in files with hundreds of thousands of them, so only await the ones not in memory
         while (v4.isNonNullLink(dgLink)) {
             const dgBlockLink = dgLink;
-            const dgBlock = await v4.readDataGroupBlock(dgBlockLink, this.reader);
+            const dgBlock = v4.deserializeDataGroupBlock(v4.peekBlock(dgBlockLink, this.reader, "##DG") ?? await v4.readBlock(dgBlockLink, this.reader, "##DG"));
 
             const abstractGroups: AbstractGroup[] = [];
             const dgImpl = new MdfDataGroupImpl();
 
-            for await (const channelGroup of v4.iterateChannelGroupBlocks(dgBlock.channelGroupFirst, this.reader)) {
+            let cgLink = dgBlock.channelGroupFirst as v4.Link<v4.ChannelGroupBlock>;
+            while (v4.isNonNullLink(cgLink)) {
+                const channelGroup = v4.deserializeChannelGroupBlock(v4.peekBlock(cgLink, this.reader, "##CG") ?? await v4.readBlock(cgLink, this.reader, "##CG"));
+                cgLink = channelGroup.channelGroupNext as v4.Link<v4.ChannelGroupBlock>;
                 const cgName = (await v4.readTextBlock(channelGroup.acquisitionName, this.reader))?.data ?? null;
                 const groupChannels: AbstractChannel[] = [];
                 const cgImpl = new MdfChannelGroupImpl(dgImpl, cgName, Number(channelGroup.cycleCount), this, v4.getLink(channelGroup.acquisitionSource as v4.Link<unknown>));
 
-                for await (const channel of v4.iterateChannelBlocks(channelGroup.channelFirst, this.reader)) {
-                    const channelName = (await v4.readTextBlock(channel.txName, this.reader))?.data ?? "";
+                let cnLink = channelGroup.channelFirst as v4.Link<v4.ChannelBlock>;
+                while (v4.isNonNullLink(cnLink)) {
+                    const channel = v4.deserializeChannelBlock(v4.peekBlock(cnLink, this.reader, "##CN") ?? await v4.readBlock(cnLink, this.reader, "##CN"));
+                    cnLink = channel.channelNext as v4.Link<v4.ChannelBlock>;
+                    const nameBlock = v4.peekBlock(channel.txName, this.reader, "##TX");
+                    const channelName = (nameBlock ? v4.deserializeTextBlock(nameBlock) : await v4.readTextBlock(channel.txName, this.reader))?.data ?? "";
                     const channelType = v4ChannelTypes[channel.channelType] ?? ChannelType.Unknown;
 
                     const abstractChannel: AbstractChannel = {
@@ -553,8 +561,7 @@ class MdfFileImpl implements MdfFile {
                 }
             };
 
-            const loader = new DataGroupLoader(dataGroup, getDataBlocks);
-            await loader.loadInto(sequences, options);
+            await readRecords(dataGroup, await getDataBlocks(), sequences, options?.onProgress);
         }
     }
 }

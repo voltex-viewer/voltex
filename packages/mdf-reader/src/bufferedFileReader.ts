@@ -47,6 +47,18 @@ export class BufferedFileReader {
         return this._file;
     }
 
+    /** Returns a view of the bytes if they are already in memory, or undefined if they need reading from the file. */
+    peek(offset: number, length: number): DataView<ArrayBuffer> | undefined {
+        const start = Math.floor(offset / this.bufferSize) * this.bufferSize;
+        const entry = this.cache.get(start);
+        if (!entry || offset + length > start + entry.buffer.byteLength) {
+            return undefined;
+        }
+        this.cacheHits++;
+        entry.lastUsed = ++this.accessCounter;
+        return new DataView(entry.buffer, offset - start, length);
+    }
+
     async readBytes(offset: number, length: number): Promise<ArrayBuffer> {
         // For very large requests (more than 2 buffer sizes), read directly from file
         if (length > this.bufferSize * 2) {

@@ -8,12 +8,15 @@ import { loadingOverlayRenderObject } from './loadingOverlayRenderObject';
 
 type AnySequence = SharedBufferBackedSequence<Float64Array> | SharedBufferBackedSequence<BigInt64Array> | SharedBufferBackedSequence<BigUint64Array>;
 
+type SignalStarted = Extract<WorkerResponse, { type: 'signalLoadingStarted' }>;
+
 export default (context: PluginContext): void => {
 
     const activeSignalLoaders = new Map<number, {
         timeSequence: AnySequence;
         valuesSequence: AnySequence;
     }>();
+    const pendingSignals = new Map<number, PromiseWithResolvers<SignalStarted>>();
     let loadingOverlay: RenderObject | null = null;
     let loadingOverlayObj: ReturnType<typeof loadingOverlayRenderObject> | null = null;
     // @ts-expect-error - import.meta.url is provided by Vite
@@ -24,6 +27,10 @@ export default (context: PluginContext): void => {
         switch (data.type) {
             case 'error':
                 console.error('Worker error:', data.error);
+                for (const { reject } of pendingSignals.values()) {
+                    reject(new Error(data.error));
+                }
+                pendingSignals.clear();
                 if (loadingOverlay) {
                     context.rootRenderObject.removeChild(loadingOverlay);
                     loadingOverlay = null;
@@ -47,9 +54,12 @@ export default (context: PluginContext): void => {
                 return;
             
             case 'signalLoadingStarted':
-                return; // Handled by per-signal promise
+                pendingSignals.get(data.signalId)?.resolve(data);
+                pendingSignals.delete(data.signalId);
+                return;
             
-            case 'signalLoadingProgress': {
+            case 'signalLoadingProgress':
+            case 'signalLoadingComplete': {
                 const loader = activeSignalLoaders.get(data.signalId);
                 if (!loader) return;
                 
@@ -67,32 +77,23 @@ export default (context: PluginContext): void => {
                 }
                 
                 context.requestRender();
-                break;
-            }
-            
-            case 'signalLoadingComplete': {
-                const loader = activeSignalLoaders.get(data.signalId);
-                if (!loader) return;
-                
-                // Final update with potential buffer changes
-                if (data.timeBuffer) {
-                    loader.timeSequence.updateBuffer(data.timeBuffer, data.length);
-                } else {
-                    loader.timeSequence.updateLength(data.length);
+                if (data.type === 'signalLoadingComplete') {
+                    activeSignalLoaders.delete(data.signalId);
                 }
-                
-                if (data.valuesBuffer) {
-                    loader.valuesSequence.updateBuffer(data.valuesBuffer, data.length);
-                } else {
-                    loader.valuesSequence.updateLength(data.length);
-                }
-                
-                context.requestRender();
-                activeSignalLoaders.delete(data.signalId);
                 break;
             }
         }
     });
+
+    function startSignal(signalId: number): Promise<SignalStarted> {
+        let pending = pendingSignals.get(signalId);
+        if (!pending) {
+            pending = Promise.withResolvers();
+            pendingSignals.set(signalId, pending);
+            worker!.postMessage({ type: 'loadSignal', signalId } satisfies WorkerMessage);
+        }
+        return pending.promise;
+    }
 
     context.registerFileOpenHandler({
         extensions: ['.mf4', '.mdf'],
@@ -131,32 +132,12 @@ export default (context: PluginContext): void => {
                     throw new Error('Unexpected response type');
                 }
                 
-                const sources: SignalSource<SignalBackend>[] = response.signals.map(metadata => ({
+                const sources: SignalSource<SignalBackend>[] = response.signals.map((metadata, index) => ({
                     name: metadata.name,
                     signal: async () => {
-                        const loadMessage: WorkerMessage = {
-                            type: 'loadSignal',
-                            signalId: metadata.signalId
-                        };
-                        
                         // Wait for the initial response with buffers
-                        const startResponse = await new Promise<Extract<WorkerResponse, { type: 'signalLoadingStarted' }>>((resolve, reject) => {
-                            const handler = (event: MessageEvent<WorkerResponse>) => {
-                                if (event.data.type === 'error') {
-                                    worker.removeEventListener('message', handler);
-                                    reject(new Error(event.data.error));
-                                } else if (event.data.type === 'signalLoadingStarted' && event.data.signalId === metadata.signalId) {
-                                    worker.removeEventListener('message', handler);
-                                    resolve(event.data);
-                                }
-                            };
-                            worker.addEventListener('message', handler);
-                            
-                            // Post message after handler is set up
-                            worker.postMessage(loadMessage);
-                        });
-                        
-                        const source: SignalSource<SignalBackend> = sources.find(s => s.name === metadata.name)!;
+                        const startResponse = await startSignal(metadata.signalId);
+                        const source: SignalSource<SignalBackend> = sources[index];
                         
                         const timeConstructor = metadata.timeSequenceType === NumberType.BigInt64 ? BigInt64Array : metadata.timeSequenceType === NumberType.BigUint64 ? BigUint64Array : Float64Array;
                         const valuesConstructor = metadata.valuesSequenceType === NumberType.BigInt64 ? BigInt64Array : metadata.valuesSequenceType === NumberType.BigUint64 ? BigUint64Array : Float64Array;
