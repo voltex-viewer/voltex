@@ -151,6 +151,15 @@ describe('SequenceTiles', () => {
         expectTileToMatch(await pending, referenceTile(uniformTime, noise, -4, 0));
     });
 
+    it('resolves tiles while samples arrive faster than they are indexed', async () => {
+        const time = uniformTime.slice(0, 4096);
+        const tiles = new SequenceTiles(sequence(time), sequence(noise));
+        const pending = tiles.tile(-4, 0);
+        time.push(...uniformTime.slice(4096));
+        expect(tiles.update(0)).toBe(true);
+        expect((await pending).samples).toBe(4096);
+    });
+
     it('keeps 64-bit values exact', () => {
         const values = new InMemoryBigUint64Sequence();
         const big = [2n ** 64n - 1n, 2n ** 63n + 1n, 2n ** 53n + 1n, 5n];

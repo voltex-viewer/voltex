@@ -115,6 +115,7 @@ function exactArray(values: bigint[]): BigInt64Array | BigUint64Array {
 
 interface Waiter {
     end: number;
+    length: number;
     resolve: () => void;
 }
 
@@ -158,10 +159,14 @@ export class SequenceTiles {
 
     tile(level: number, index: number): Tile | Promise<Tile> {
         const end = (index + 1) * tileDuration(level);
-        if (this.ready(end)) return this.build(level, index);
+        // Only wait for the samples there are now, as more can arrive faster than they are indexed
+        const length = this.length;
+        if (this.ready(end, length)) {
+            return this.build(level, index);
+        }
         this.schedule();
         return new Promise(resolve => {
-            this.waiters.push({ end, resolve: () => resolve(this.build(level, index)) });
+            this.waiters.push({ end, length, resolve: () => resolve(this.build(level, index)) });
         });
     }
 
@@ -174,9 +179,8 @@ export class SequenceTiles {
         });
     }
 
-    // A tile can be built once a sample after it is indexed, or every sample is
-    private ready(end: number): boolean {
-        return this.indexed >= this.length || (this.indexed > 0 && this.time.valueAt(this.indexed - 1) >= end);
+    private ready(end: number, length: number): boolean {
+        return this.indexed >= length || (this.indexed > 0 && this.time.valueAt(this.indexed - 1) >= end);
     }
 
     /** Indexes samples until the deadline. Returns whether there are more to index. */
@@ -187,8 +191,7 @@ export class SequenceTiles {
             const end = Math.min(n, i + indexChunk);
             while (i < end) {
                 const bucketEnd = Math.min(end, (Math.floor(i / bucketSize) + 1) * bucketSize);
-                this.countChanges(i, bucketEnd);
-                this.addSamples(i, bucketEnd, this.pending);
+                this.indexSamples(i, bucketEnd);
                 i = bucketEnd;
                 if (i % bucketSize === 0) {
                     this.pushBucket(0, this.pending);
@@ -202,8 +205,11 @@ export class SequenceTiles {
             const waiting = this.waiters;
             this.waiters = [];
             for (const waiter of waiting) {
-                if (this.ready(waiter.end)) waiter.resolve();
-                else this.waiters.push(waiter);
+                if (this.ready(waiter.end, waiter.length)) {
+                    waiter.resolve();
+                } else {
+                    this.waiters.push(waiter);
+                }
             }
         }
         return i < this.length;
@@ -302,19 +308,36 @@ export class SequenceTiles {
         out.previous = i;
     }
 
-    private countChanges(a: number, b: number): void {
-        const values = this.values;
+    private indexSamples(a: number, b: number): void {
+        const { values, pending } = this;
+        const nullValue = values.null;
+        let previous = values.valueAt(Math.max(a - 1, 0));
         for (let i = a; i < b; i++) {
-            if (i > 0 && values.valueAt(i) !== values.valueAt(i - 1)) this.changeCount++;
-            if (i % bucketSize !== 0) continue;
-            const bucket = i / bucketSize;
-            if (bucket === this.bucketChanges.length) {
-                const grown = new Float64Array(bucket * 2);
-                grown.set(this.bucketChanges);
-                this.bucketChanges = grown;
+            const v = values.valueAt(i);
+            if (v !== previous) {
+                this.changeCount++;
+            } else if (i > a) {
+                continue;
             }
-            this.bucketChanges[bucket] = this.changeCount;
+            previous = v;
+            if (i % bucketSize === 0) {
+                this.startBucket(i / bucketSize);
+            }
+            if (v === nullValue) {
+                pending.addNull(i);
+            } else {
+                pending.addExtremes(i, v, i, v);
+            }
         }
+    }
+
+    private startBucket(bucket: number): void {
+        if (bucket === this.bucketChanges.length) {
+            const grown = new Float64Array(bucket * 2);
+            grown.set(this.bucketChanges);
+            this.bucketChanges = grown;
+        }
+        this.bucketChanges[bucket] = this.changeCount;
     }
 
     private changesUpTo(i: number): number {
