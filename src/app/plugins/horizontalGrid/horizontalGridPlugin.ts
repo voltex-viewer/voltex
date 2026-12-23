@@ -21,7 +21,7 @@ function calculateGridLinePositions(
     // Visible value range from the viewport transform
     const visibleTop = 1 / yScale - yOffset;
     const visibleBottom = -1 / yScale - yOffset;
-    const visibleRange = visibleTop - visibleBottom;
+    const visibleRange = 2 / yScale;
     
     if (visibleRange <= 0) return [];
     
@@ -41,8 +41,9 @@ function calculateGridLinePositions(
         }
     }
 
-    const actualSpacing = bounds.height / (positions.length - 1);
-    if (actualSpacing < 30 && positions.length > 2) {
+    // The number of visible lines changes while scrolling, so using it here would make the labels flicker
+    const spacingPx = gridSpacing / visibleRange * bounds.height;
+    if (spacingPx < 20 && positions.length > 2) {
         // Remove all positions except the two outer
         positions = [positions[0], positions[positions.length - 1]];
     }
