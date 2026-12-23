@@ -34,8 +34,8 @@ export function deserializeChannelGroupBlock(block: GenericBlock): ChannelGroupB
         cycleCount: view.getBigUint64(8, true),
         flags: view.getUint16(16, true),
         pathSeparator: view.getUint16(18, true),
-        dataBytes: view.getUint32(20, true),
-        invalidationBytes: view.getUint32(24, true)
+        dataBytes: view.getUint32(24, true),
+        invalidationBytes: view.getUint32(28, true)
     };
 }
 

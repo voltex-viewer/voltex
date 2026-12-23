@@ -44,6 +44,7 @@ interface TestChannel {
 
 interface TestGroup {
     name: string;
+    invalidationBytes?: number;
     channels: TestChannel[];
     source?: TestSource;
 }
@@ -54,7 +55,8 @@ async function createMdf4File(groups: TestGroup[]): Promise<File> {
     let lastDataGroup: DataGroupBlock<'instanced'> | null = null;
 
     for (const group of groups) {
-        const recordSize = group.channels.reduce((acc, ch) => acc + Math.ceil(ch.bitCount / 8), 0);
+        const dataBytes = group.channels.reduce((acc, ch) => acc + Math.ceil(ch.bitCount / 8), 0);
+        const recordSize = dataBytes + (group.invalidationBytes ?? 0);
         const recordCount = Math.max(0, ...group.channels.map(ch => ch.values.length));
         const dataBuffer = new ArrayBuffer(recordSize * recordCount);
         const dataView = new DataView(dataBuffer);
@@ -127,8 +129,8 @@ async function createMdf4File(groups: TestGroup[]): Promise<File> {
             cycleCount: BigInt(recordCount),
             flags: 0,
             pathSeparator: 0,
-            dataBytes: recordSize,
-            invalidationBytes: 0,
+            dataBytes,
+            invalidationBytes: group.invalidationBytes ?? 0,
         };
 
         const dataGroup: DataGroupBlock<'instanced'> = {
@@ -256,6 +258,22 @@ describe('mdfFile v4', () => {
             expect(timeBuf.values[i]).toBeCloseTo(timeValues[i]);
             expect(voltageBuf.values[i]).toBeCloseTo(signalValues[i]);
         }
+    });
+
+    it('should skip the invalidation bytes after each record', async () => {
+        const file = await createMdf4File([{
+            name: 'Group',
+            invalidationBytes: 3,
+            channels: [
+                { name: 'Time', type: 'time', dataType: DataType.FloatLe, bitCount: 64, values: [0, 1, 2] },
+                { name: 'Count', type: 'signal', dataType: DataType.UintLe, bitCount: 16, values: [5, 6, 7] },
+            ],
+        }]);
+        const mdf = await openMdfFile(file);
+        const channel = mdf.getGroups()[0].channelGroups[0].channels.find(c => c.name === 'Count')!;
+        const buffer = makeBuffer();
+        await mdf.read([{ channel, buffer }]);
+        expect(buffer.values).toEqual([5, 6, 7]);
     });
 
     it('should read a virtual master as the record index, made a time by its conversion', async () => {
